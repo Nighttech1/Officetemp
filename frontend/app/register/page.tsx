@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ApiError, register, setToken } from "@/lib/api";
 import { Field } from "@/components/Field";
 import { StatusMessage } from "@/components/StatusMessage";
@@ -12,7 +11,6 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { ShimmerButton } from "@/components/ui/ShimmerButton";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [orgName, setOrgName] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -46,7 +44,7 @@ export default function RegisterPage() {
         marketing_opt_in: marketingOptIn,
       });
       setToken(res.access_token);
-      router.replace("/app");
+      window.location.replace("/app");
     } catch (err) {
       const msg =
         err instanceof ApiError

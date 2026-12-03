@@ -1,3 +1,5 @@
+import { companyKey } from "@/lib/company-cache";
+
 /** IndexedDB blob write used by workspace hydrate (avoids circular imports). */
 
 const DB_NAME = "docsaas_docs_files";
@@ -5,7 +7,7 @@ const BLOB_STORE = "blobs";
 
 function openDocsDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(companyKey(DB_NAME), 1);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(BLOB_STORE)) {

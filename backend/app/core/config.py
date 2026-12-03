@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Doc SaaS API"
+    seed_demo_accounts: bool = True
     debug: bool = False
 
     database_url: str = "postgresql+psycopg2://docsaas:docsaas@localhost:5432/docsaas"

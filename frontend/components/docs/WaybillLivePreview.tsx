@@ -304,31 +304,31 @@ export function WaybillLivePreview({ wizard, docId, className }: Props) {
         clampPan(p.x, p.y, next * userZoomRef.current, viewport, host),
       );
     }
-    // #region agent log
-    fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Debug-Session-Id": "6cfa5a",
-      },
-      body: JSON.stringify({
-        sessionId: "6cfa5a",
-        runId: "post-fix",
-        hypothesisId: "H-clip",
-        location: "WaybillLivePreview.tsx:applyFit",
-        message: "fit metrics",
-        data: {
-          natural,
-          avail,
-          next,
-          resetUser,
-          hostScrollW: host.scrollWidth,
-          vpClientW: viewport.clientWidth,
+    if (process.env.NODE_ENV === "development") {
+      fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "6cfa5a",
         },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {});
-    // #endregion
+        body: JSON.stringify({
+          sessionId: "6cfa5a",
+          runId: "post-fix",
+          hypothesisId: "H-clip",
+          location: "WaybillLivePreview.tsx:applyFit",
+          message: "fit metrics",
+          data: {
+            natural,
+            avail,
+            next,
+            resetUser,
+            hostScrollW: host.scrollWidth,
+            vpClientW: viewport.clientWidth,
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+    }
     return next;
   }, []);
 
@@ -359,36 +359,36 @@ export function WaybillLivePreview({ wizard, docId, className }: Props) {
           const file = await loadDocTemplate(docId);
           if (!file) throw new Error("Файл шаблона не найден в браузере");
           let blob: Blob = file;
-          // #region agent log
-          fetch(
-            "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "X-Debug-Session-Id": "6cfa5a",
-              },
-              body: JSON.stringify({
-                sessionId: "6cfa5a",
-                runId: "w87",
-                hypothesisId: "H-fill",
-                location: "WaybillLivePreview.tsx:run",
-                message: fillReady
-                  ? "WILL call generateDocx"
-                  : "raw template only (no fill)",
-                data: {
-                  fillReady,
-                  confirmed: Boolean(w.rowRangeConfirmed),
-                  rowFrom: w.rowFrom ?? null,
-                  rowTo: w.rowTo ?? null,
-                  rowsLen: w.rows.length,
-                  step: w.step,
+          if (process.env.NODE_ENV === "development") {
+            fetch(
+              "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Debug-Session-Id": "6cfa5a",
                 },
-                timestamp: Date.now(),
-              }),
-            },
-          ).catch(() => {});
-          // #endregion
+                body: JSON.stringify({
+                  sessionId: "6cfa5a",
+                  runId: "w87",
+                  hypothesisId: "H-fill",
+                  location: "WaybillLivePreview.tsx:run",
+                  message: fillReady
+                    ? "WILL call generateDocx"
+                    : "raw template only (no fill)",
+                  data: {
+                    fillReady,
+                    confirmed: Boolean(w.rowRangeConfirmed),
+                    rowFrom: w.rowFrom ?? null,
+                    rowTo: w.rowTo ?? null,
+                    rowsLen: w.rows.length,
+                    step: w.step,
+                  },
+                  timestamp: Date.now(),
+                }),
+              },
+            ).catch(() => {});
+          }
           if (fillReady) {
             try {
               const genBlob = await generateDocx(
@@ -461,8 +461,7 @@ export function WaybillLivePreview({ wizard, docId, className }: Props) {
             staging.remove();
           }
           const fitted = applyFit(templateChanged || fillReady);
-          // #region agent log
-          {
+          if (process.env.NODE_ENV === "development") {
             const h = hostRef.current;
             const section = h?.querySelector("section") as HTMLElement | null;
             fetch(
@@ -494,7 +493,6 @@ export function WaybillLivePreview({ wizard, docId, className }: Props) {
               },
             ).catch(() => {});
           }
-          // #endregion
           if (!cancelled && gen === renderGenRef.current) setStatus("ok");
         } catch (e) {
           if (!cancelled && gen === renderGenRef.current) {

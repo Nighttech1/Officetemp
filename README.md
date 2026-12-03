@@ -49,4 +49,8 @@ The existing GitHub Actions workflow runs backend and browser checks. Importing 
 
 ## Local-only files
 
-Actual `.env` files, virtual environments, npm dependencies, build outputs, runtime uploads, local databases, browser profiles and logs are excluded. Copy the example configuration and recreate dependencies in a new environment. Original local files are preserved. `start-stack.ps1`, `DocSaaS-autostart.cmd` and `mcp.json` retain their original Windows paths and need adaptation on a different machine. Deployment is not configured by this import.
+Actual `.env` files, virtual environments, npm dependencies, build outputs, runtime uploads, local databases, browser profiles and logs are excluded. Copy the example configuration and recreate dependencies in a new environment. Original local files are preserved. `start-stack.ps1`, `DocSaaS-autostart.cmd` and `mcp.json` retain their original Windows paths and need adaptation on a different machine.
+
+## Production deployment
+
+[OfficeTemp VPS deployment and GitHub Actions secrets](deploy/README.md) — office.estateinsight.ru, host port 92.

@@ -57,26 +57,27 @@ def run_e2e() -> dict:
         ctx = browser.new_context(viewport={"width": 1280, "height": 800})
         page = ctx.new_page()
         page.goto(f"{BASE}/login", wait_until="networkidle", timeout=60_000)
-        page.wait_for_selector('input[name="email"]', timeout=30_000)
+        page.wait_for_selector('main form input[name="email"]', timeout=30_000)
         content = page.content()
         if "DocSaaS" not in content:
             issues.append("login: DocSaaS brand missing")
 
         # Register unique user (wait for client hydration before submit)
         page.goto(f"{BASE}/register", wait_until="networkidle", timeout=60_000)
-        page.wait_for_selector('input[name="org_name"]', timeout=30_000)
-        page.wait_for_selector('button[type="submit"]:not([disabled])', timeout=30_000)
-        page.fill('input[name="org_name"]', "E2E Org")
-        page.fill('input[name="full_name"]', "E2E User")
-        page.fill('input[name="email"]', email)
-        page.fill('input[name="password"]', password)
+        page.wait_for_selector('main form input[name="org_name"]', timeout=30_000)
+        page.wait_for_selector('main form button[type="submit"]:not([disabled])', timeout=30_000)
+        page.fill('main form input[name="org_name"]', "E2E Org")
+        page.fill('main form input[name="full_name"]', "E2E User")
+        page.fill('main form input[name="email"]', email)
+        page.fill('main form input[name="password"]', password)
+        page.locator('main form input[type="checkbox"][required]').check()
         # Ensure React handlers are attached: small settle + click submit
         page.wait_for_timeout(400)
         with page.expect_response(
             lambda r: "/api/v1/auth/register" in r.url and r.request.method == "POST",
             timeout=30_000,
         ) as reg_info:
-            page.click('button[type="submit"]')
+            page.click('main form button[type="submit"]')
         reg_resp = reg_info.value
         if reg_resp.status != 201:
             issues.append(f"register API status {reg_resp.status}")
@@ -107,7 +108,7 @@ def run_e2e() -> dict:
         )
         page = ctx.new_page()
         page.goto(f"{BASE}/login", wait_until="networkidle", timeout=60_000)
-        page.wait_for_selector('input[name="email"]', timeout=30_000)
+        page.wait_for_selector('main form input[name="email"]', timeout=30_000)
         if not check_no_hscroll(page):
             issues.append("mobile login: horizontal scroll at 390")
         ctx.close()

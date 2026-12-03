@@ -1,4 +1,4 @@
-"""Global signature library — one shared set for every account."""
+"""Organization signature library."""
 
 
 def _auth_headers(client, payload):
@@ -58,8 +58,7 @@ def test_signature_library_roundtrip(client, register_payload):
     assert body["library"]["folders"][0]["name"] == "Отдел"
 
 
-def test_signature_library_shared_across_accounts(client, register_payload):
-    """Главное: разные аккаунты видят ОДНУ и ту же библиотеку (не изоляция)."""
+def test_signature_library_isolated_across_companies(client, register_payload):
     h1 = _auth_headers(client, register_payload)
     lib = _library(
         entries=[
@@ -92,8 +91,12 @@ def test_signature_library_shared_across_accounts(client, register_payload):
     got = client.get("/api/v1/signatures/library", headers=h2)
     assert got.status_code == 200
     body = got.json()
-    assert body["empty"] is False
-    assert body["library"]["entries"][0]["surname"] == "Иванов"
+    assert body["empty"] is True
+    assert body["library"]["entries"] == []
+    lib["entries"][0]["surname"] = "Другая компания"
+    assert client.put("/api/v1/signatures/library", headers=h2, json={"library": lib}).status_code == 200
+    result = client.get("/api/v1/signatures/library", headers=h1)
+    assert result.json()["library"]["entries"][0]["surname"] == "Иванов"
 
 
 def test_signature_library_migrate_conflict_when_not_empty(client, register_payload):

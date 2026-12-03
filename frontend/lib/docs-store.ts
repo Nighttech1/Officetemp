@@ -1,3 +1,5 @@
+import { companyKey } from "@/lib/company-cache";
+
 /** Local-first Documents / Projects store (localStorage + IndexedDB templates). */
 
 import { signatureImageIndex, surnameKey } from "@/lib/signature-library";
@@ -255,7 +257,7 @@ function migrateIul(doc: DocItem): DocItem {
 export function loadStore(): DocsStore {
   if (typeof window === "undefined") return emptyStore();
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = localStorage.getItem(companyKey(STORE_KEY));
     if (!raw) return emptyStore();
     const parsed = JSON.parse(raw) as Partial<DocsStore>;
     const store: DocsStore = {
@@ -359,17 +361,9 @@ export function saveStore(store: DocsStore): void {
   if (typeof window === "undefined") return;
   const persistable = stripHeavyForPersist(store);
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(persistable));
+    localStorage.setItem(companyKey(STORE_KEY), JSON.stringify(persistable));
   } catch {
-    // Квота всё равно превышена (старые тяжёлые записи) — чистим мусор прежних
-    // версий и пробуем ещё раз (тяжёлые поля уже вынесены).
-    try {
-      localStorage.removeItem("docsaas_sign_lib_v3");
-      localStorage.removeItem("docsaas_sign_lib_v2");
-      localStorage.setItem(STORE_KEY, JSON.stringify(persistable));
-    } catch {
-      /* не удалось сохранить локально — сервер всё равно получит снапшот */
-    }
+    // Leave existing company and legacy caches intact if the browser quota is full.
   }
   // Dual-write: debounce push to Postgres (server = source of truth).
   void import("@/lib/workspace-sync").then((m) => m.scheduleWorkspacePush());
@@ -1420,7 +1414,7 @@ export function buildWizardContext(
 
 function openDocsDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(companyKey(DB_NAME), 1);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(BLOB_STORE)) {

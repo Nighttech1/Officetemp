@@ -30,15 +30,17 @@ export function getApiBase(): string {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
 export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+  sessionStorage.removeItem("office_company");
+  sessionStorage.setItem(TOKEN_KEY, token);
 }
 
 export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem("office_company");
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 /**
@@ -48,6 +50,7 @@ export function clearToken(): void {
 export async function ensureDevSession(): Promise<boolean> {
   if (typeof window === "undefined") return false;
 
+  if (process.env.NODE_ENV !== "development") return Boolean(getToken());
   const existing = getToken();
   if (existing) {
     try {
@@ -613,36 +616,36 @@ export async function fetchCloudTable(
 ): Promise<DatasetOut> {
   const t0 = Date.now();
   const ok = await ensureDevSession();
-  // #region agent log
-  fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Debug-Session-Id": "6cfa5a",
-    },
-    body: JSON.stringify({
-      sessionId: "6cfa5a",
-      runId: "post-fix",
-      hypothesisId: "H5",
-      location: "api.ts:fetchCloudTable",
-      message: "session ready, posting from-url",
-      data: {
-        sessionOk: ok,
-        hasToken: Boolean(getToken()),
-        urlHost: (() => {
-          try {
-            return new URL(url.trim()).hostname;
-          } catch {
-            return "invalid";
-          }
-        })(),
-        sheetName: sheetName ?? null,
-        sessionMs: Date.now() - t0,
+  if (process.env.NODE_ENV === "development") {
+    fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "6cfa5a",
       },
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {});
-  // #endregion
+      body: JSON.stringify({
+        sessionId: "6cfa5a",
+        runId: "post-fix",
+        hypothesisId: "H5",
+        location: "api.ts:fetchCloudTable",
+        message: "session ready, posting from-url",
+        data: {
+          sessionOk: ok,
+          hasToken: Boolean(getToken()),
+          urlHost: (() => {
+            try {
+              return new URL(url.trim()).hostname;
+            } catch {
+              return "invalid";
+            }
+          })(),
+          sheetName: sheetName ?? null,
+          sessionMs: Date.now() - t0,
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+  }
   if (!ok && !getToken()) {
     throw new ApiError(
       401,

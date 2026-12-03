@@ -1,4 +1,4 @@
-"""Pydantic schemas for the global (account-independent) signature library."""
+"""Pydantic schemas for the organization signature library."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class SignatureEntryDTO(BaseModel):
     folderId: str | None = None
     surname: str
     # data:image/...;base64,... — для MVP это и есть канонические байты.
-    imageDataUrl: str = ""
+    imageDataUrl: str = Field(default="", max_length=1_500_000)
     createdAt: str
 
 

@@ -1,16 +1,6 @@
-/**
- * Глобальная библиотека подписей: одна на всё приложение, не зависит от
- * аккаунта/логина и от проекта. Фамилия → картинка + папки.
- *
- * localStorage здесь — кэш; источник правды — сервер (`/signatures/library`),
- * пуш правок делает lib/signature-sync. Параметр `projectId` в функциях
- * сохранён ради совместимости вызовов, но игнорируется (библиотека плоская).
- */
+import { companyKey } from "@/lib/company-cache";
 
-const STORE_KEY = "docsaas_sign_lib_global_v1";
-// Прежние (пер-проектные) ключи — мигрируем один раз в плоский глобальный стор.
-const LEGACY_KEY_V3 = "docsaas_sign_lib_v3";
-const LEGACY_KEY_V2 = "docsaas_sign_lib_v2";
+const STORE_KEY = "docsaas_sign_lib_company_v1";
 
 export type SignatureFolder = {
   id: string;
@@ -34,9 +24,6 @@ type Store = {
   entries: SignatureLibEntry[];
 };
 
-type LegacyFolder = SignatureFolder & { projectId?: string };
-type LegacyEntry = SignatureLibEntry & { projectId?: string };
-
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -49,74 +36,11 @@ function emptyStore(): Store {
   return { folders: [], entries: [] };
 }
 
-/** Снять projectId со старых пер-проектных записей → плоский глобальный стор. */
-function migrateFromLegacy(): Store {
-  if (typeof window === "undefined") return emptyStore();
-  try {
-    const rawV3 = localStorage.getItem(LEGACY_KEY_V3);
-    if (rawV3) {
-      const parsed = JSON.parse(rawV3) as {
-        folders?: LegacyFolder[];
-        entries?: LegacyEntry[];
-      };
-      return {
-        folders: Array.isArray(parsed.folders)
-          ? parsed.folders.map((f) => ({
-              id: f.id,
-              parentId: f.parentId ?? null,
-              name: f.name,
-              createdAt: f.createdAt,
-            }))
-          : [],
-        entries: Array.isArray(parsed.entries)
-          ? parsed.entries.map((e) => ({
-              id: e.id,
-              folderId: e.folderId ?? null,
-              surname: e.surname,
-              imageDataUrl: e.imageDataUrl,
-              createdAt: e.createdAt,
-            }))
-          : [],
-      };
-    }
-    const rawV2 = localStorage.getItem(LEGACY_KEY_V2);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2) as
-        | LegacyEntry[]
-        | { entries?: LegacyEntry[] };
-      const entriesRaw = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed.entries)
-          ? parsed.entries
-          : [];
-      return {
-        folders: [],
-        entries: entriesRaw.map((e) => ({
-          id: e.id,
-          folderId: e.folderId ?? null,
-          surname: e.surname,
-          imageDataUrl: e.imageDataUrl,
-          createdAt: e.createdAt,
-        })),
-      };
-    }
-  } catch {
-    /* ignore */
-  }
-  return emptyStore();
-}
-
 function loadStore(): Store {
   if (typeof window === "undefined") return emptyStore();
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) {
-      const migrated = migrateFromLegacy();
-      if (migrated.entries.length || migrated.folders.length) {
-        saveStore(migrated);
-      }
-      return migrated;
-    }
+    const raw = localStorage.getItem(companyKey(STORE_KEY));
+    if (!raw) return emptyStore();
     const parsed = JSON.parse(raw) as Store;
     return {
       folders: Array.isArray(parsed.folders) ? parsed.folders : [],
@@ -135,7 +59,7 @@ function loadStore(): Store {
  */
 function saveStore(store: Store, push = true): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORE_KEY, JSON.stringify(store));
+  localStorage.setItem(companyKey(STORE_KEY), JSON.stringify(store));
   if (push) {
     void import("@/lib/signature-sync").then((m) => m.scheduleSignaturePush());
   }

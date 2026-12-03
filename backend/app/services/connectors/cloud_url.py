@@ -31,6 +31,8 @@ _DBG_LOG = Path(__file__).resolve().parents[4] / "debug-6cfa5a.log"
 
 
 def _agent_dbg(hypothesis_id: str, location: str, message: str, data: dict) -> None:
+    if not get_settings().debug:
+        return
     try:
         payload = {
             "sessionId": "6cfa5a",

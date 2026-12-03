@@ -1,17 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { clearToken } from "@/lib/api";
 import { DocumentsMenu } from "@/components/docs/DocumentsMenu";
 import { Button } from "./Button";
 
 export function AppNav() {
-  const router = useRouter();
 
   function logout() {
     clearToken();
-    router.replace("/login");
+    window.location.replace("/login");
   }
 
   return (

@@ -1,62 +1,41 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { clearToken, ensureDevSession } from "@/lib/api";
+import { ApiError, clearToken, ensureDevSession, fetchMe, getToken } from "@/lib/api";
 import { syncWorkspaceOnLogin } from "@/lib/workspace-sync";
-import { loadGlobalSignatureLibrary } from "@/lib/signature-sync";
+import { loadCompanySignatureLibrary } from "@/lib/signature-sync";
 
-/**
- * Кабинет открыт сразу: auth в фоне, без блокирующего «Подключаем кабинет…».
- * При недоступном API — янтарный баннер, локальные данные доступны.
- */
 export function AuthGate({ children }: { children: React.ReactNode }) {
-  const [authHint, setAuthHint] = useState<string | null>(null);
-
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-
-    void (async () => {
+    let active = true;
+    async function open() {
       try {
-        clearToken();
-        const ok = await Promise.race([
-          ensureDevSession(),
-          new Promise<boolean>((resolve) =>
-            setTimeout(() => resolve(false), 3500),
-          ),
-        ]);
-        if (cancelled) return;
-        if (!ok) {
-          setAuthHint(
-            "API пока недоступен — работаем с локальными данными. Для генерации DOCX нужен бэкенд на :8005 (прокси /api через Next).",
-          );
+        if (process.env.NODE_ENV === "development" && !getToken()) await ensureDevSession();
+        if (!getToken()) {
+          window.location.replace("/login");
           return;
         }
-        void syncWorkspaceOnLogin().catch(() => undefined);
-        // Общая библиотека подписей — одна на все аккаунты, грузим всегда.
-        void loadGlobalSignatureLibrary().catch(() => undefined);
-      } catch {
-        if (!cancelled) {
-          setAuthHint("Ошибка входа в API — локальные данные доступны.");
+        const me = await fetchMe();
+        if (!active) return;
+        sessionStorage.setItem("office_company", me.organization_id);
+        await Promise.all([syncWorkspaceOnLogin(), loadCompanySignatureLibrary()]);
+        if (active) setReady(true);
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearToken();
+          window.location.replace("/login");
+        } else {
+          setError(true);
         }
       }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    }
+    void open();
+    return () => { active = false; };
   }, []);
-
-  return (
-    <>
-      {authHint ? (
-        <div
-          className="mx-auto mb-3 max-w-3xl rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
-          role="status"
-        >
-          {authHint}
-        </div>
-      ) : null}
-      {children}
-    </>
-  );
+  if (error) return <p role="alert">Не удалось открыть кабинет. <button onClick={() => location.reload()}>Повторить</button></p>;
+  if (!ready) return <p role="status">Открываем кабинет…</p>;
+  return <>{children}</>;
 }

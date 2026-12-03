@@ -1,3 +1,5 @@
+import { companyKey } from "@/lib/company-cache";
+
 /** Session workspace for mapper → generate flow (sessionStorage + IndexedDB). */
 
 const SESSION_KEY = "docsaas_workspace_v1";
@@ -42,7 +44,7 @@ export function emptyWorkspace(): WorkspaceState {
 export function loadWorkspace(): WorkspaceState {
   if (typeof window === "undefined") return emptyWorkspace();
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(companyKey(SESSION_KEY));
     if (!raw) return emptyWorkspace();
     const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
     return { ...emptyWorkspace(), ...parsed };
@@ -53,7 +55,7 @@ export function loadWorkspace(): WorkspaceState {
 
 export function saveWorkspace(state: WorkspaceState): void {
   const next = { ...state, updatedAt: new Date().toISOString() };
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  sessionStorage.setItem(companyKey(SESSION_KEY), JSON.stringify(next));
 }
 
 export function buildContext(
@@ -71,7 +73,7 @@ export function buildContext(
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(companyKey(DB_NAME), 1);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) {
@@ -138,12 +140,12 @@ const TAGS_KEY = "docsaas_template_tags";
 
 export function saveTemplateTags(templateId: string, tags: string[]): void {
   try {
-    const map = JSON.parse(localStorage.getItem(TAGS_KEY) || "{}") as Record<
+    const map = JSON.parse(localStorage.getItem(companyKey(TAGS_KEY)) || "{}") as Record<
       string,
       string[]
     >;
     map[templateId] = tags;
-    localStorage.setItem(TAGS_KEY, JSON.stringify(map));
+    localStorage.setItem(companyKey(TAGS_KEY), JSON.stringify(map));
   } catch {
     // ignore quota
   }
@@ -151,7 +153,7 @@ export function saveTemplateTags(templateId: string, tags: string[]): void {
 
 export function getTemplateTags(templateId: string): string[] {
   try {
-    const map = JSON.parse(localStorage.getItem(TAGS_KEY) || "{}") as Record<
+    const map = JSON.parse(localStorage.getItem(companyKey(TAGS_KEY)) || "{}") as Record<
       string,
       string[]
     >;
