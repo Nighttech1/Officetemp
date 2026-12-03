@@ -81,5 +81,5 @@ jobs:
 
       - name: Verify public site and API
         run: |
-          curl -fsS --retry 4 https://office.estateinsight.ru/login -o /dev/null
+          node frontend/scripts/check-public-pages.mjs https://office.estateinsight.ru
           curl -fsS --retry 4 https://office.estateinsight.ru/health | jq -e '.status == "ok"'
