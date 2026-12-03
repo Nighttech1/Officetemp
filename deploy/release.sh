@@ -7,9 +7,18 @@ export RELEASE_SHA="${1:?missing commit SHA}"
 root="$HOME/officetemp"
 exec 9>"$root/deploy.lock"
 flock -w 600 9
+docker_cli=(docker)
+if ! docker info >/dev/null 2>&1; then
+  if sudo -n docker info >/dev/null 2>&1; then
+    docker_cli=(sudo -n docker)
+  else
+    echo "The SSH user cannot reach Docker directly or through sudo -n docker. Check the Docker service and the deploy user's access." >&2
+    exit 1
+  fi
+fi
 envfile="$root/production.env"
 if [[ ! -e "$envfile" ]]; then
-  if docker volume inspect officetemp_pgdata >/dev/null 2>&1; then
+  if "${docker_cli[@]}" volume inspect officetemp_pgdata >/dev/null 2>&1; then
     echo "Restore production.env for the existing database before deploying." >&2
     exit 1
   fi
@@ -17,7 +26,9 @@ if [[ ! -e "$envfile" ]]; then
   printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 48)" > "$temp"
   mv "$temp" "$envfile"
 fi
-compose=(docker compose --env-file "$envfile" -f compose.vps.yml)
+# sudo can drop RELEASE_SHA from the environment.
+printf 'RELEASE_SHA=%s\n' "$RELEASE_SHA" > "$PWD/release-tag.env"
+compose=("${docker_cli[@]}" compose --env-file "$envfile" --env-file "$PWD/release-tag.env" -f compose.vps.yml)
 "${compose[@]}" config --quiet
 "${compose[@]}" build api web
 "${compose[@]}" up -d --wait db redis
