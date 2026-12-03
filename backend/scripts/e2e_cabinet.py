@@ -70,6 +70,7 @@ def run_e2e() -> dict:
         page.fill('input[name="full_name"]', "E2E User")
         page.fill('input[name="email"]', email)
         page.fill('input[name="password"]', password)
+        page.locator('input[type="checkbox"][required]').check()
         # Ensure React handlers are attached: small settle + click submit
         page.wait_for_timeout(400)
         with page.expect_response(
