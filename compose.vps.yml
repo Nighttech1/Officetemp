@@ -81,6 +81,12 @@ services:
     image: officetemp-web:${RELEASE_SHA:?missing release}
     restart: unless-stopped
     ports: ["127.0.0.1:92:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
     depends_on:
       api:
         condition: service_healthy
