@@ -1,0 +1,91 @@
+name: officetemp
+
+x-backend: &backend
+  image: officetemp-api:${RELEASE_SHA:?missing release}
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql+psycopg2://docsaas:${POSTGRES_PASSWORD:?missing DB password}@db:5432/docsaas
+    JWT_SECRET: ${JWT_SECRET:?missing signing key}
+    SEED_DEMO_ACCOUNTS: "false"
+    DEBUG: "false"
+    MARKETING_CAMPAIGNS_ENABLED: "false"
+    CORS_ORIGINS: https://office.estateinsight.ru
+    PUBLIC_APP_URL: https://office.estateinsight.ru
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/0
+    STORAGE_BACKEND: local
+    LOCAL_BLOB_ROOT: /app/.runtime/blobs
+    TESSDATA_PREFIX: /usr/share/tesseract-ocr/5/tessdata
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+    SMTP_FROM: ${SMTP_FROM:-noreply@office.estateinsight.ru}
+    SMTP_TO: ${SMTP_TO:-}
+  volumes:
+    - runtime:/app/.runtime
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: docsaas
+      POSTGRES_USER: docsaas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing DB password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "docsaas"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    volumes:
+      - queue:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  api:
+    <<: *backend
+    build: ./backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+
+  worker:
+    <<: *backend
+    command: celery -A app.worker.celery_app:celery_app worker -l info --concurrency=2
+
+  beat:
+    <<: *backend
+    command: celery -A app.worker.celery_app:celery_app beat -l info
+
+  web:
+    build: ./frontend
+    image: officetemp-web:${RELEASE_SHA:?missing release}
+    restart: unless-stopped
+    ports: ["127.0.0.1:92:3000"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  runtime:
+  queue:

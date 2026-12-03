@@ -1,9 +1,4 @@
-"""Global signature library API — one shared library for every account.
-
-Любой авторизованный аккаунт получает и правит одну и ту же библиотеку:
-данные не зависят от organization_id. Фронт логинится дев-сессией сам,
-поэтому библиотека грузится «вместе с приложением» независимо от входа.
-"""
+"""Company signature libraries."""
 
 from __future__ import annotations
 
@@ -15,19 +10,19 @@ from app.schemas.signature_library import (
     PutSignatureLibraryResponse,
     SignatureLibraryResponse,
 )
-from app.services.signature_library_service import GlobalSignatureLibraryService
+from app.services.signature_library_service import SignatureLibraryService
 
 router = APIRouter(prefix="/signatures", tags=["signatures"])
 
 
 @router.get("/library", response_model=SignatureLibraryResponse)
 def get_library(current: AuthUser, db: DbSession) -> SignatureLibraryResponse:
-    svc = GlobalSignatureLibraryService(db)
+    svc = SignatureLibraryService(db, current.organization_id)
     lib = svc.get()
     return SignatureLibraryResponse(
         library=lib,
         server_revision=lib.revision,
-        empty=svc.is_empty(),
+        empty=not (lib.folders or lib.entries),
     )
 
 
@@ -37,20 +32,21 @@ def put_library(
     current: AuthUser,
     db: DbSession,
 ) -> PutSignatureLibraryResponse:
-    svc = GlobalSignatureLibraryService(db)
-    empty = svc.is_empty()
+    svc = SignatureLibraryService(db, current.organization_id, for_update=True)
+    previous = svc.get()
+    empty = not (previous.folders or previous.entries)
     imported = False
 
     if body.migrate_local:
         if not empty:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Global signature library already has data; migrate_local refused",
+                detail="Company signature library already has data; migrate_local refused",
             )
         imported = True
 
-    if body.expected_revision is not None and not empty:
-        current_rev = svc.get().revision
+    if body.expected_revision is not None:
+        current_rev = previous.revision
         if body.expected_revision != current_rev:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

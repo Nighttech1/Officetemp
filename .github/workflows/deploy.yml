@@ -1,0 +1,67 @@
+name: Deploy OfficeTemp
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['backend/**', 'frontend/**', 'deploy/**', 'compose.vps.yml', '.github/workflows/deploy.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: officetemp-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+        run: |
+          set -eu
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing repository secret $name"; exit 1; fi
+          done
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9.:-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_-]+$ && "$VPS_PORT" =~ ^[0-9]+$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/officetemp
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/officetemp_hosts
+          cat > ~/.ssh/config <<SSH
+          Host office-vps
+            HostName $VPS_HOST
+            User $VPS_USER
+            Port $VPS_PORT
+            HostKeyAlias officetemp-vps
+            IdentityFile ~/.ssh/officetemp
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/officetemp_hosts
+          SSH
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Deploy release on port 92
+        run: |
+          set -euo pipefail
+          dir="officetemp/releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh office-vps "umask 077 && mkdir -p '$dir'"
+          git archive HEAD backend frontend deploy compose.vps.yml | gzip | ssh office-vps "tar xz -C '$dir'"
+          ssh office-vps "cd '$dir' && bash deploy/release.sh '$GITHUB_SHA'"
+          ssh office-vps "cd '$dir' && if [ \$(id -u) = 0 ]; then bash deploy/https.sh; else sudo -n bash deploy/https.sh; fi"
+
+      - name: Verify public site and API
+        run: |
+          curl -fsS --retry 4 https://office.estateinsight.ru/login -o /dev/null
+          curl -fsS --retry 4 https://office.estateinsight.ru/health | jq -e '.status == "ok"'

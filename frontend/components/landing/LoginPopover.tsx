@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ApiError, login, setToken } from "@/lib/api";
 
 type Props = {
@@ -11,7 +10,6 @@ type Props = {
 
 /** C-165: только логин + пароль, без заголовка/описания */
 export function LoginPopover({ triggerClassName, light = false }: Props) {
-  const router = useRouter();
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -66,7 +64,7 @@ export function LoginPopover({ triggerClassName, light = false }: Props) {
       const res = await login({ email: email.trim(), password });
       setToken(res.access_token);
       setOpen(false);
-      router.push("/app/templates");
+      window.location.assign("/app/templates");
     } catch (err) {
       const msg =
         err instanceof ApiError
@@ -130,7 +128,7 @@ export function LoginPopover({ triggerClassName, light = false }: Props) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin1"
+                placeholder="name@company.ru"
               />
             </label>
             <label className="block">
@@ -147,7 +145,7 @@ export function LoginPopover({ triggerClassName, light = false }: Props) {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="admin1"
+                placeholder="Ваш пароль"
               />
             </label>
             {error ? (

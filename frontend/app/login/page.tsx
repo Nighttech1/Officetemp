@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ApiError, login, setToken } from "@/lib/api";
 import { Field } from "@/components/Field";
 import { StatusMessage } from "@/components/StatusMessage";
@@ -12,7 +11,6 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { ShimmerButton } from "@/components/ui/ShimmerButton";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -25,7 +23,7 @@ export default function LoginPage() {
     try {
       const res = await login({ email: email.trim(), password });
       setToken(res.access_token);
-      router.replace("/app");
+      window.location.replace("/app");
     } catch (err) {
       const msg =
         err instanceof ApiError
@@ -54,12 +52,6 @@ export default function LoginPage() {
             <h1 className="mt-2 text-balance text-xl font-semibold text-ink">
               Вход в кабинет
             </h1>
-            <p className="mt-1 text-pretty text-sm text-ink-muted">
-              Временные входы: <span className="text-ink-soft">admin1</span> /{" "}
-              <span className="text-ink-soft">admin1</span> или{" "}
-              <span className="text-ink-soft">admin2</span> /{" "}
-              <span className="text-ink-soft">admin2</span>.
-            </p>
 
             <form
               className="mt-6 flex flex-col gap-4"
@@ -74,7 +66,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin1"
+                placeholder="name@company.ru"
               />
               <Field
                 label="Пароль"
@@ -84,7 +76,7 @@ export default function LoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="admin1"
+                placeholder="Ваш пароль"
               />
               <StatusMessage message={error} />
               <p className="-mt-1 text-right text-sm">

@@ -6,6 +6,7 @@ const API_PROXY_TARGET = (
 ).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
+  output: process.env.NEXT_STANDALONE === "1" ? "standalone" : undefined,
   reactStrictMode: true,
   // C-156: не показывать Next.js Dev Tools badge на витрине при приёмке
   devIndicators: false,

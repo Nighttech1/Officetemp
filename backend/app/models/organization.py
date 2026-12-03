@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -29,3 +29,13 @@ class Organization(Base):
     templates = relationship("Template", back_populates="organization")
     generation_logs = relationship("GenerationLog", back_populates="organization")
     jobs = relationship("Job", back_populates="organization")
+
+
+class OrganizationSignatureLibrary(Base):
+    __tablename__ = "organization_signature_libraries"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    library: Mapped[dict] = mapped_column(JSON, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)

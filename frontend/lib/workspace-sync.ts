@@ -1,3 +1,5 @@
+import { companyKey } from "@/lib/company-cache";
+
 /**
  * Dual-write: PostgreSQL (source of truth) ↔ localStorage mirror.
  * Word/Excel binaries → server storage keys; IndexedDB is cache.
@@ -18,7 +20,7 @@ import {
   type DocItem,
   type Project,
 } from "@/lib/docs-store";
-// Подписи вынесены в отдельную ГЛОБАЛЬНУЮ библиотеку (lib/signature-sync):
+// Подписи вынесены в отдельную самостоятельную библиотеку (lib/signature-sync):
 // org-снапшот их больше не хранит и не затирает.
 
 const SYNC_FLAG = "docsaas_workspace_synced_v1";
@@ -27,7 +29,7 @@ const REV_KEY = "docsaas_workspace_server_rev_v1";
 function buildLocalSnapshot(): WorkspaceSnapshot {
   const docs = loadDocsStore();
   const revRaw =
-    typeof sessionStorage !== "undefined" ? sessionStorage.getItem(REV_KEY) : null;
+    typeof sessionStorage !== "undefined" ? sessionStorage.getItem(companyKey(REV_KEY)) : null;
   const revision = revRaw ? Number(revRaw) || 0 : 0;
   return {
     projects: docs.projects.map((p) => ({
@@ -65,7 +67,7 @@ function buildLocalSnapshot(): WorkspaceSnapshot {
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
     })),
-    // Подписи больше не часть org-снапшота — у них своя глобальная библиотека.
+    // Подписи больше не часть org-снапшота — у них своя библиотека компании.
     signatureFolders: [],
     signatures: [],
     revision,
@@ -187,7 +189,7 @@ function applySnapshotToLocal(snap: WorkspaceSnapshot): DocItem[] {
   };
   migrateWorkspaceFolders(next);
   saveDocsStore(next);
-  // Подписи не трогаем — их держит отдельная глобальная библиотека.
+  // Подписи не трогаем — их держит отдельная библиотека компании.
   // Страницы кабинета (накладные/ИУЛ) перепривязывают projectId/docId —
   // иначе после pull остаётся «ghost» id и мастер перестаёт сохранять шаги.
   try {
@@ -224,22 +226,22 @@ export async function syncWorkspaceOnLogin(): Promise<{
 
     if (remote.empty && localHas) {
       const put = await putWorkspaceSnapshot(local, true);
-      sessionStorage.setItem(SYNC_FLAG, "migrated");
-      sessionStorage.setItem(REV_KEY, String(put.server_revision));
+      sessionStorage.setItem(companyKey(SYNC_FLAG), "migrated");
+      sessionStorage.setItem(companyKey(REV_KEY), String(put.server_revision));
       return { ok: true, mode: "migrate" };
     }
 
     if (!remote.empty) {
       const docs = applySnapshotToLocal(remote.snapshot);
-      sessionStorage.setItem(SYNC_FLAG, "pulled");
-      sessionStorage.setItem(REV_KEY, String(remote.server_revision));
+      sessionStorage.setItem(companyKey(SYNC_FLAG), "pulled");
+      sessionStorage.setItem(companyKey(REV_KEY), String(remote.server_revision));
       void hydrateBlobsFromServer(docs);
       // applySnapshotToLocal уже шлёт docsaas:workspace-changed
       return { ok: true, mode: "pull" };
     }
 
-    sessionStorage.setItem(SYNC_FLAG, "empty");
-    sessionStorage.setItem(REV_KEY, "0");
+    sessionStorage.setItem(companyKey(SYNC_FLAG), "empty");
+    sessionStorage.setItem(companyKey(REV_KEY), "0");
     return { ok: true, mode: "skip" };
   } catch (e) {
     const detail = e instanceof Error ? e.message : "sync failed";
@@ -258,12 +260,12 @@ export function scheduleWorkspacePush(delayMs = 1200): void {
     const expected = snap.revision || null;
     void putWorkspaceSnapshot(snap, false, expected)
       .then((res) => {
-        sessionStorage.setItem(REV_KEY, String(res.server_revision));
+        sessionStorage.setItem(companyKey(REV_KEY), String(res.server_revision));
       })
       .catch((err) => {
         // 409 revision conflict → pull server truth next login; keep LS
         if (err && typeof err === "object" && "status" in err && err.status === 409) {
-          sessionStorage.setItem(SYNC_FLAG, "conflict");
+          sessionStorage.setItem(companyKey(SYNC_FLAG), "conflict");
         }
       });
   }, delayMs);

@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-dejavu-core tesseract-ocr-rus tesseract-ocr-eng \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 

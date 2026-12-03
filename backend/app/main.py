@@ -38,7 +38,8 @@ async def lifespan(_app: FastAPI):
         )
     init_db()
     # Temporary demo logins (admin1/admin1, admin2/admin2) — local only.
-    seed_temp_accounts_on_startup()
+    if settings.seed_demo_accounts:
+        seed_temp_accounts_on_startup()
     yield
 
 

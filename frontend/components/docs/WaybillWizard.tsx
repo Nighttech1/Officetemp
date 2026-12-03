@@ -150,27 +150,27 @@ export function WaybillWizard({
         },
       });
       reload();
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Debug-Session-Id": "6cfa5a",
+      if (process.env.NODE_ENV === "development") {
+        fetch(
+          "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "6cfa5a",
+            },
+            body: JSON.stringify({
+              sessionId: "6cfa5a",
+              runId: "w87",
+              hypothesisId: "H-fill",
+              location: "WaybillWizard.tsx:clearStaleRange",
+              message: "cleared unconfirmed rowFrom/rowTo",
+              data: { docId },
+              timestamp: Date.now(),
+            }),
           },
-          body: JSON.stringify({
-            sessionId: "6cfa5a",
-            runId: "w87",
-            hypothesisId: "H-fill",
-            location: "WaybillWizard.tsx:clearStaleRange",
-            message: "cleared unconfirmed rowFrom/rowTo",
-            data: { docId },
-            timestamp: Date.now(),
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
+        ).catch(() => {});
+      }
     }
   }, [docId, reload]);
 
@@ -295,7 +295,7 @@ export function WaybillWizard({
             : "Не удалось разобрать шаблон";
       setError(
         /not authenticated/i.test(raw)
-          ? "Нет входа в API. Обновите страницу — кабинет должен подключиться сам. Или войдите через «Личный кабинет» (admin1 / admin1)."
+          ? "Нет входа в API. Обновите страницу — кабинет должен подключиться сам. Или войдите через «Личный кабинет»."
           : raw,
       );
     } finally {
@@ -376,7 +376,7 @@ export function WaybillWizard({
           : "Не удалось прочитать Excel или CSV";
       setError(
         /not authenticated/i.test(raw)
-          ? "Нет входа в API. Обновите страницу или войдите через «Личный кабинет» (admin1 / admin1)."
+          ? "Нет входа в API. Обновите страницу или войдите через «Личный кабинет»."
           : raw,
       );
     } finally {
@@ -388,32 +388,32 @@ export function WaybillWizard({
     if (!doc) return;
     if (connectInFlightRef.current && cloudConnecting) return;
     const url = (urlOverride ?? doc.wizard.dataUrl ?? "").trim();
-    // #region agent log
-    fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Debug-Session-Id": "6cfa5a",
-      },
-      body: JSON.stringify({
-        sessionId: "6cfa5a",
-        runId: "post-fix",
-        hypothesisId: "H5",
-        location: "WaybillWizard.tsx:onConnectCloudUrl:entry",
-        message: "connect cloud url invoked",
-        data: {
-          hasOverride: Boolean(urlOverride),
-          urlLen: url.length,
-          looksLike: looksLikeCloudTableUrl(url),
-          cloudConnecting,
-          rows: doc.wizard.rows.length,
-          lastConnectedLen: lastConnectedUrlRef.current.length,
-          triggerHint: urlOverride ? "override" : "button",
+    if (process.env.NODE_ENV === "development") {
+      fetch("http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "6cfa5a",
         },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {});
-    // #endregion
+        body: JSON.stringify({
+          sessionId: "6cfa5a",
+          runId: "post-fix",
+          hypothesisId: "H5",
+          location: "WaybillWizard.tsx:onConnectCloudUrl:entry",
+          message: "connect cloud url invoked",
+          data: {
+            hasOverride: Boolean(urlOverride),
+            urlLen: url.length,
+            looksLike: looksLikeCloudTableUrl(url),
+            cloudConnecting,
+            rows: doc.wizard.rows.length,
+            lastConnectedLen: lastConnectedUrlRef.current.length,
+            triggerHint: urlOverride ? "override" : "button",
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+    }
     if (!url) {
       setError("Вставьте ссылку на Google или Яндекс таблицу.");
       return;
@@ -432,27 +432,27 @@ export function WaybillWizard({
       setOk(
         `Таблица уже подключена (${doc.wizard.rows.length} строк). Можно идти на стыковку.`,
       );
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Debug-Session-Id": "6cfa5a",
+      if (process.env.NODE_ENV === "development") {
+        fetch(
+          "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "6cfa5a",
+            },
+            body: JSON.stringify({
+              sessionId: "6cfa5a",
+              runId: "post-fix",
+              hypothesisId: "H5",
+              location: "WaybillWizard.tsx:onConnectCloudUrl:dedup",
+              message: "connect skipped — same url already loaded",
+              data: { rows: doc.wizard.rows.length },
+              timestamp: Date.now(),
+            }),
           },
-          body: JSON.stringify({
-            sessionId: "6cfa5a",
-            runId: "post-fix",
-            hypothesisId: "H5",
-            location: "WaybillWizard.tsx:onConnectCloudUrl:dedup",
-            message: "connect skipped — same url already loaded",
-            data: { rows: doc.wizard.rows.length },
-            timestamp: Date.now(),
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
+        ).catch(() => {});
+      }
       return;
     }
     connectInFlightRef.current = true;
@@ -465,34 +465,34 @@ export function WaybillWizard({
     );
     try {
       const ds = await fetchCloudTable(url);
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Debug-Session-Id": "6cfa5a",
-          },
-          body: JSON.stringify({
-            sessionId: "6cfa5a",
-            runId: "post-fix",
-            hypothesisId: "H4-H5",
-            location: "WaybillWizard.tsx:onConnectCloudUrl:success",
-            message: "fetchCloudTable ok",
-            data: {
-              source: ds.source,
-              rowCount: ds.meta?.row_count ?? ds.rows?.length,
-              cols: ds.columns?.length,
-              sheets: (ds.meta?.extra as { sheets?: string[] } | undefined)
-                ?.sheets?.length,
-              via: (ds.meta?.extra as { via?: string } | undefined)?.via,
+      if (process.env.NODE_ENV === "development") {
+        fetch(
+          "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "6cfa5a",
             },
-            timestamp: Date.now(),
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
+            body: JSON.stringify({
+              sessionId: "6cfa5a",
+              runId: "post-fix",
+              hypothesisId: "H4-H5",
+              location: "WaybillWizard.tsx:onConnectCloudUrl:success",
+              message: "fetchCloudTable ok",
+              data: {
+                source: ds.source,
+                rowCount: ds.meta?.row_count ?? ds.rows?.length,
+                cols: ds.columns?.length,
+                sheets: (ds.meta?.extra as { sheets?: string[] } | undefined)
+                  ?.sheets?.length,
+                via: (ds.meta?.extra as { via?: string } | undefined)?.via,
+              },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+      }
       await applyDataDataset(null, ds, { dataUrl: url });
       lastConnectedUrlRef.current = url;
     } catch (err) {
@@ -502,30 +502,30 @@ export function WaybillWizard({
           : err instanceof Error
             ? err.message
             : "Не удалось подключить таблицу по ссылке";
-      // #region agent log
-      fetch(
-        "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Debug-Session-Id": "6cfa5a",
-          },
-          body: JSON.stringify({
-            sessionId: "6cfa5a",
-            runId: "post-fix",
-            hypothesisId: "H4-H5",
-            location: "WaybillWizard.tsx:onConnectCloudUrl:error",
-            message: "fetchCloudTable failed",
-            data: {
-              status: err instanceof ApiError ? err.status : null,
-              detail: String(raw).slice(0, 240),
+      if (process.env.NODE_ENV === "development") {
+        fetch(
+          "http://127.0.0.1:7681/ingest/5f74e7af-cc2f-4b5f-8ca1-8fa8f20ea9e6",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "6cfa5a",
             },
-            timestamp: Date.now(),
-          }),
-        },
-      ).catch(() => {});
-      // #endregion
+            body: JSON.stringify({
+              sessionId: "6cfa5a",
+              runId: "post-fix",
+              hypothesisId: "H4-H5",
+              location: "WaybillWizard.tsx:onConnectCloudUrl:error",
+              message: "fetchCloudTable failed",
+              data: {
+                status: err instanceof ApiError ? err.status : null,
+                detail: String(raw).slice(0, 240),
+              },
+              timestamp: Date.now(),
+            }),
+          },
+        ).catch(() => {});
+      }
       setError(
         /not authenticated/i.test(raw)
           ? "Нет входа в API. Обновите страницу или войдите через «Личный кабинет»."
