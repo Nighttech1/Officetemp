@@ -33,13 +33,31 @@ jobs:
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/officetemp
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/officetemp_hosts
+          known_hosts=~/.ssh/officetemp_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > "$known_hosts"
+          lookup="$VPS_HOST"
+          if [[ "$VPS_PORT" != 22 ]]; then lookup="[$VPS_HOST]:$VPS_PORT"; fi
+          alias_line=""
+          if ssh-keygen -F officetemp-vps -f "$known_hosts" >/dev/null; then
+            alias_line="HostKeyAlias officetemp-vps"
+          elif ssh-keygen -F "$lookup" -f "$known_hosts" >/dev/null; then
+            : # OpenSSH uses the real hostname and port by default.
+          elif [[ $(awk 'NF { n++ } END { print n+0 }' "$known_hosts") == 1 ]] &&
+               awk 'NF && $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/ { found=1 } END { exit !found }' "$known_hosts" &&
+               ssh-keygen -lf "$known_hosts" >/dev/null 2>&1; then
+            awk 'NF { print "officetemp-vps", $1, $2 }' "$known_hosts" > "$known_hosts.tmp"
+            mv "$known_hosts.tmp" "$known_hosts"
+            alias_line="HostKeyAlias officetemp-vps"
+          else
+            echo "::error::VPS_KNOWN_HOSTS must contain a verified host key for VPS_HOST or officetemp-vps. Generate it from /etc/ssh/ssh_host_ed25519_key.pub on the VPS."
+            exit 1
+          fi
           cat > ~/.ssh/config <<SSH
           Host office-vps
             HostName $VPS_HOST
             User $VPS_USER
             Port $VPS_PORT
-            HostKeyAlias officetemp-vps
+            $alias_line
             IdentityFile ~/.ssh/officetemp
             IdentitiesOnly yes
             BatchMode yes
