@@ -15,6 +15,7 @@ import {
   type SignatureFolder,
   type SignatureLibEntry,
 } from "@/lib/signature-library";
+import { importSignatures } from "@/lib/signature-sync";
 import { Button } from "@/components/Button";
 import { Field } from "@/components/Field";
 import { StatusMessage } from "@/components/StatusMessage";
@@ -42,6 +43,10 @@ export function SignatureLibraryTable({
   const [ok, setOk] = useState<string | null>(null);
   const [pendingRow, setPendingRow] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const batchRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState(false);
 
   const bump = useCallback(() => setTick((t) => t + 1), []);
 
@@ -193,6 +198,42 @@ export function SignatureLibraryTable({
         </p>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!projectId || busy} loading={busy} onClick={() => batchRef.current?.click()}>
+          Добавить подписи
+        </Button>
+        <Button variant="secondary" aria-expanded={help} onClick={() => setHelp(!help)}>
+          Инструкция по пакетной загрузке
+        </Button>
+        <input ref={batchRef} type="file" multiple accept="image/png,image/jpeg" hidden
+          onChange={async event => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (!files.length) return;
+            setBusy(true);
+            setError(null);
+            setOk(null);
+            try {
+              const { added, skipped } = await importSignatures(files, folderId);
+              setOk(`Добавлено подписей: ${added}. Пропущено совпадений: ${skipped}.`);
+              bump();
+              onLibraryChange?.();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Не удалось загрузить подписи.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </div>
+      {help && (
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-soft">
+          <li>Назовите каждое изображение по фамилии сотрудника, например Баранов.png. Подойдут PNG и JPEG до 1,1 МБ каждый.</li>
+          <li>Откройте нужную папку библиотеки организации и нажмите «Добавить подписи».</li>
+          <li>Выберите несколько файлов с Ctrl или Shift и нажмите «Открыть». Записи будут доступны участникам вашей организации.</li>
+          <li>Проверьте итог загрузки. Совпадающие фамилии пропускаются. Для замены используйте действие в строке сотрудника.</li>
+        </ol>
+      )}
       <StatusMessage message={error} tone="error" />
       <StatusMessage message={ok} tone="ok" />
 
