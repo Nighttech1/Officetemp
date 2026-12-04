@@ -36,10 +36,15 @@ function emptyStore(): Store {
   return { folders: [], entries: [] };
 }
 
+const uncached = new Map<string, Store>();
+
 function loadStore(): Store {
   if (typeof window === "undefined") return emptyStore();
   try {
-    const raw = localStorage.getItem(companyKey(STORE_KEY));
+    const key = companyKey(STORE_KEY);
+    const memory = uncached.get(key);
+    if (memory) return memory;
+    const raw = localStorage.getItem(key);
     if (!raw) return emptyStore();
     const parsed = JSON.parse(raw) as Store;
     return {
@@ -59,7 +64,15 @@ function loadStore(): Store {
  */
 function saveStore(store: Store, push = true): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(companyKey(STORE_KEY), JSON.stringify(store));
+  const key = companyKey(STORE_KEY);
+  try {
+    localStorage.setItem(key, JSON.stringify(store));
+    uncached.delete(key);
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
+    uncached.set(key, store);
+    localStorage.removeItem(key);
+  }
   if (push) {
     void import("@/lib/signature-sync").then((m) => m.scheduleSignaturePush());
   }

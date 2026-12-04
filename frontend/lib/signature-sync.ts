@@ -13,6 +13,8 @@ import {
 } from "@/lib/api";
 import {
   dumpSignatureLibrary,
+  surnameKey,
+  fileToDataUrl,
   replaceSignatureLibrary,
 } from "@/lib/signature-library";
 
@@ -104,4 +106,40 @@ export function scheduleSignaturePush(delayMs = 1200): void {
         /* 409/offline → подтянем правду при следующей загрузке */
       });
   }, delayMs);
+}
+
+export async function importSignatures(files: File[], folderId: string | null) {
+  const org = sessionStorage.getItem("office_company");
+  if (!org) throw new Error("Войдите в кабинет организации.");
+  const prepared = [];
+  for (const file of files) {
+    const surname = file.name.replace(/\.(png|jpe?g)$/i, "").trim().normalize("NFC");
+    if (!surname || !/\.(png|jpe?g)$/i.test(file.name) ||
+        !["image/png", "image/jpeg"].includes(file.type) || !file.size || file.size > 1124980) {
+      throw new Error(`Проверьте файл «${file.name}». Нужен PNG или JPEG до 1,1 МБ.`);
+    }
+    prepared.push({ surname, imageDataUrl: await fileToDataUrl(file) });
+  }
+  if (org !== sessionStorage.getItem("office_company")) throw new Error("Аккаунт изменился.");
+  const dto = toDTO();
+  const names = new Set(dto.entries.map(e => surnameKey(e.surname)));
+  if (folderId && !dto.folders.some(f => f.id === folderId)) throw new Error("Папка удалена.");
+  let added = 0;
+  for (const entry of prepared) {
+    const key = surnameKey(entry.surname);
+    if (names.has(key)) continue;
+    names.add(key);
+    dto.entries.push({ ...entry, folderId, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
+    added++;
+  }
+  if (added) {
+    const result = await putSignatureLibrary(dto, false, dto.revision);
+    if (org !== sessionStorage.getItem("office_company")) throw new Error("Аккаунт изменился.");
+    const latest = dumpSignatureLibrary();
+    latest.entries.push(...dto.entries.slice(-added));
+    replaceSignatureLibrary(latest);
+    sessionStorage.setItem(companyKey(REV_KEY), String(result.server_revision));
+    notifyChanged();
+  }
+  return { added, skipped: files.length - added };
 }
