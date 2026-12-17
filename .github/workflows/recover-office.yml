@@ -87,40 +87,37 @@ jobs:
             cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
-          test -n "$ids"
-          report() {
-            d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
-          }
-          report
-          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
-          for service in api web worker beat; do
-            d logs --tail 50 "officetemp-$service-1" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|permission denied|killed|fatal|panic|VersionMismatch|ready\.|beat: Starting|WorkerLostError|succeeded in)' | sort | uniq -c || true
+          root="$HOME/officetemp"
+          cd "$root/queue-hotfix-554"
+          test "$(d inspect -f '{{.State.Status}}' officetemp-beat-1)" = exited
+          test "$(d inspect -f '{{.State.Status}}' officetemp-worker-1)" = exited
+          test "$(d inspect -f '{{.Config.Image}}' officetemp-api-1)" = "officetemp-api:e68969acc7275dcfc57ea8907554cb5d7b59709a"
+          cat > combined.yml <<'COMBINED'
+          services:
+            worker:
+              command: celery -A app.worker.celery_app:celery_app worker -l info --beat --pool=solo --concurrency=1 --without-gossip --without-mingle
+              mem_limit: 256m
+          COMBINED
+          c() { timeout 120 "${cli[@]}" compose --env-file "$root/production.env" --env-file "$root/current/release-tag.env" -f compose.vps.yml -f transport.yml -f combined.yml "$@"; }
+          c up -d --no-deps --no-build --pull never worker
+          sleep 20
+          d inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}}' officetemp-worker-1
+          d logs --tail 50 officetemp-worker-1 2>&1 | grep -Eo 'beat: Starting|ready\.|[[:alnum:]]+Error|VersionMismatch' || true
+          d top officetemp-worker-1 -eo comm,rss
+          d exec officetemp-worker-1 python -c 'from app.worker.celery_app import celery_app as app; result=app.send_task("celery.accumulate",args=[123],expires=45); assert result.get(timeout=55)==[123]; result.forget(); print("task ok")'
+          for n in 1 2 3 4; do
+            sleep 15
+            metrics
           done
-          systemctl is-active vernatun-bot vernatun-announce || true
-          d exec officetemp-redis-1 redis-cli llen celery
-          metrics
-          report
-          python3 - <<'PY'
-          import pathlib,time,collections
-          def sample():
-              result={}
-              for p in pathlib.Path('/proc').glob('[0-9]*/io'):
-                  try:
-                      v=dict(line.split(': ') for line in p.read_text().splitlines())
-                      comm=p.with_name('comm').read_text().strip()
-                      result[p.parent.name]=(comm,int(v['read_bytes']),int(v['write_bytes']))
-                  except (OSError,KeyError): pass
-              return result
-          a=sample()
-          time.sleep(7)
-          b=sample()
-          print('top IO, MiB read / written')
-          for pid,(name,r,w) in sorted(b.items(),key=lambda i:i[1][1]+i[1][2]-sum(a.get(i[0],('',0,0))[1:]),reverse=True)[:10]:
-              _,r0,w0=a.get(pid,('',0,0))
-              print(name,round((r-r0)/1048576,2),round((w-w0)/1048576,2))
-          PY
-          ps -eo comm,rss --sort=-rss | head -15
-          grep -E '^(pgmajfault|pswpin|pswpout|oom_kill|workingset_refault_file)' /proc/vmstat
-          metrics
+          d inspect -f '{{.Name}} {{.State.Status}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}' officetemp-{api,web,worker}-1
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' officetemp-{worker,api,web}-1
+          if awk '/^full/ {split($3,a,"="); exit !(a[2]>35)}' /proc/pressure/io || awk '/^full/ {split($3,a,"="); exit !(a[2]>12)}' /proc/pressure/memory; then
+            d stop -t 40 officetemp-worker-1
+            exit 2
+          fi
+          test "$(d inspect -f '{{.State.Status}} {{.RestartCount}}' officetemp-worker-1)" = "running 0"
+          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
+            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
+          done
+          wait
           CHECK
