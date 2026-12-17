@@ -4,6 +4,9 @@ x-backend: &backend
   image: officetemp-api:${RELEASE_SHA:?missing release}
   restart: unless-stopped
   environment:
+    MALLOC_ARENA_MAX: "2"
+    OPENBLAS_NUM_THREADS: "1"
+    OMP_NUM_THREADS: "1"
     DATABASE_URL: postgresql+psycopg2://docsaas:${POSTGRES_PASSWORD:?missing DB password}@db:5432/docsaas
     JWT_SECRET: ${JWT_SECRET:?missing signing key}
     SEED_DEMO_ACCOUNTS: "false"
@@ -62,6 +65,10 @@ services:
   api:
     <<: *backend
     build: ./backend
+    restart: "on-failure:3"
+    cpus: 0.75
+    mem_limit: 320m
+    pids_limit: 96
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s
@@ -72,20 +79,20 @@ services:
     <<: *backend
     restart: "on-failure:3"
     cpus: 0.50
-    mem_limit: 640m
+    mem_limit: 224m
     pids_limit: 96
     logging: &bounded-logs
       driver: json-file
       options:
         max-size: "5m"
         max-file: "2"
-    command: celery -A app.worker.celery_app:celery_app worker -l info --concurrency=1 --without-gossip --without-mingle
+    command: celery -A app.worker.celery_app:celery_app worker -l info --pool=solo --concurrency=1 --without-gossip --without-mingle
 
   beat:
     <<: *backend
     restart: "on-failure:3"
     cpus: 0.20
-    mem_limit: 192m
+    mem_limit: 128m
     pids_limit: 48
     logging: *bounded-logs
     command: celery -A app.worker.celery_app:celery_app beat -l info
@@ -93,7 +100,11 @@ services:
   web:
     build: ./frontend
     image: officetemp-web:${RELEASE_SHA:?missing release}
-    restart: unless-stopped
+    restart: "on-failure:3"
+    cpus: 0.50
+    mem_limit: 160m
+    pids_limit: 64
+    logging: *bounded-logs
     ports: ["127.0.0.1:92:3000"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"]
