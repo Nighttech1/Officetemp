@@ -61,21 +61,22 @@ jobs:
             IdentityFile ~/.ssh/officetemp
             IdentitiesOnly yes
             BatchMode yes
-            ConnectTimeout 20
+            ConnectTimeout 100
+            ConnectionAttempts 2
             StrictHostKeyChecking yes
             UserKnownHostsFile ~/.ssh/officetemp_hosts
           SSH
 
       - name: Check OfficeTemp
         run: |
-          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=3 office-vps 'bash -se' <<'CHECK'
+          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=10 office-vps 'bash -se' <<'CHECK'
           set -euo pipefail
           cd "$HOME/officetemp"
           exec 9>deploy.lock
           flock -w 30 9
           cli=(docker)
-          if ! docker info >/dev/null 2>&1; then cli=(sudo -n docker); fi
-          d() { timeout 40 "${cli[@]}" "$@"; }
+          if [[ ! -w /var/run/docker.sock ]]; then cli=(sudo -n docker); fi
+          d() { timeout 90 "${cli[@]}" "$@"; }
           metrics() {
             free -m | head -3
             df -h --output=size,used,avail,pcent / | tail -1
@@ -84,6 +85,9 @@ jobs:
           metrics
           ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
           test -n "$ids"
+          d inspect --format '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.State.ExitCode}}' $ids
+          loops=$(d ps -q --filter label=com.docker.compose.project=officetemp --filter status=restarting)
+          if [[ -n $loops ]]; then d update --restart=no $loops; fi
           for id in $ids; do
             d inspect --format '{{.Name}} {{.State.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} image={{.Config.Image}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
             status=$(d inspect --format '{{.State.Status}}' "$id")
