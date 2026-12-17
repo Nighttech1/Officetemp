@@ -87,12 +87,6 @@ jobs:
             cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
-          test -n "$ids"
-          report() {
-            d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
-          }
-          report
           python3 - <<'PY'
           import pathlib,time,collections
           def sample():
@@ -114,8 +108,8 @@ jobs:
           PY
           ps -eo comm,rss --sort=-rss | head -15
           grep -E '^(pgmajfault|pswpin|pswpout|oom_kill|workingset_refault_file)' /proc/vmstat
-          d compose version
-          d version --format '{{.Server.Version}}'
-          d exec officetemp-api-1 python -c 'from importlib.metadata import version;print([(p,version(p)) for p in ("celery","redis","kombu")])'
           metrics
+          d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}}' officetemp-{web,api,worker,beat,db,redis}-1
+          d exec officetemp-redis-1 redis-cli llen celery
+          d exec officetemp-api-1 python -c 'from importlib.metadata import version;print([(p,version(p)) for p in ("celery","redis","kombu")])'
           CHECK
