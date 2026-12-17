@@ -79,23 +79,14 @@ services:
     <<: *backend
     restart: "on-failure:3"
     cpus: 0.50
-    mem_limit: 224m
+    mem_limit: 256m
     pids_limit: 96
     logging: &bounded-logs
       driver: json-file
       options:
         max-size: "5m"
         max-file: "2"
-    command: celery -A app.worker.celery_app:celery_app worker -l info --pool=solo --concurrency=1 --without-gossip --without-mingle
-
-  beat:
-    <<: *backend
-    restart: "on-failure:3"
-    cpus: 0.20
-    mem_limit: 128m
-    pids_limit: 48
-    logging: *bounded-logs
-    command: celery -A app.worker.celery_app:celery_app beat -l info
+    command: celery -A app.worker.celery_app:celery_app worker -l info --beat --pool=solo --concurrency=1 --without-gossip --without-mingle
 
   web:
     build: ./frontend
