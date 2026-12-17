@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -E '^(celery|redis|kombu)' backend/requirements.txt > queue.txt
-          python -m pip install -q -r queue.txt
+          python -m pip install -r queue.txt
           python -m pip check
           python - <<'PY'
           from celery import Celery
