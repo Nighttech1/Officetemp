@@ -87,25 +87,11 @@ jobs:
             cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          root="$HOME/officetemp"
-          cd "$root/queue-hotfix-554"
-          test "$(d inspect -f '{{.State.Status}}' officetemp-beat-1)" = exited
-          test "$(d inspect -f '{{.State.Status}}' officetemp-worker-1)" = exited
-          test "$(d inspect -f '{{.Config.Image}}' officetemp-api-1)" = "officetemp-api:e68969acc7275dcfc57ea8907554cb5d7b59709a"
-          cat > combined.yml <<'COMBINED'
-          services:
-            worker:
-              command: celery -A app.worker.celery_app:celery_app worker -l info --beat --pool=solo --concurrency=1 --without-gossip --without-mingle
-              mem_limit: 256m
-          COMBINED
-          c() { timeout 120 "${cli[@]}" compose --env-file "$root/production.env" --env-file "$root/current/release-tag.env" -f compose.vps.yml -f transport.yml -f combined.yml "$@"; }
-          c up -d --no-deps --no-build --pull never worker
-          sleep 20
           d inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}}' officetemp-worker-1
           d logs --tail 50 officetemp-worker-1 2>&1 | grep -Eo 'beat: Starting|ready\.|[[:alnum:]]+Error|VersionMismatch' || true
-          d top officetemp-worker-1 -eo comm,rss
+          d top officetemp-worker-1 -eo pid,comm,rss
           d exec officetemp-worker-1 python -c 'from app.worker.celery_app import celery_app as app; result=app.send_task("celery.accumulate",args=[123],expires=45); assert result.get(timeout=55)==[123]; result.forget(); print("task ok")'
-          for n in 1 2 3 4; do
+          for n in 1 2 3; do
             sleep 15
             metrics
           done
