@@ -1,0 +1,101 @@
+name: OfficeTemp recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-office.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: officetemp-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+        run: |
+          set -eu
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then echo "::error::Missing repository secret $name"; exit 1; fi
+          done
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9.:-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_-]+$ && "$VPS_PORT" =~ ^[0-9]+$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/officetemp
+          known_hosts=~/.ssh/officetemp_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > "$known_hosts"
+          lookup="$VPS_HOST"
+          if [[ "$VPS_PORT" != 22 ]]; then lookup="[$VPS_HOST]:$VPS_PORT"; fi
+          alias_line=""
+          if ssh-keygen -F officetemp-vps -f "$known_hosts" >/dev/null; then
+            alias_line="HostKeyAlias officetemp-vps"
+          elif ssh-keygen -F "$lookup" -f "$known_hosts" >/dev/null; then
+            : # OpenSSH uses the real hostname and port by default.
+          elif [[ $(awk 'NF { n++ } END { print n+0 }' "$known_hosts") == 1 ]] &&
+               awk 'NF && $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/ { found=1 } END { exit !found }' "$known_hosts" &&
+               ssh-keygen -lf "$known_hosts" >/dev/null 2>&1; then
+            awk 'NF { print "officetemp-vps", $1, $2 }' "$known_hosts" > "$known_hosts.tmp"
+            mv "$known_hosts.tmp" "$known_hosts"
+            alias_line="HostKeyAlias officetemp-vps"
+          else
+            echo "::error::VPS_KNOWN_HOSTS must contain a verified host key for VPS_HOST or officetemp-vps. Generate it from /etc/ssh/ssh_host_ed25519_key.pub on the VPS."
+            exit 1
+          fi
+          cat > ~/.ssh/config <<SSH
+          Host office-vps
+            HostName $VPS_HOST
+            User $VPS_USER
+            Port $VPS_PORT
+            $alias_line
+            IdentityFile ~/.ssh/officetemp
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/officetemp_hosts
+          SSH
+
+      - name: Check OfficeTemp
+        run: |
+          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=3 office-vps 'bash -se' <<'CHECK'
+          set -euo pipefail
+          cd "$HOME/officetemp"
+          exec 9>deploy.lock
+          flock -w 30 9
+          cli=(docker)
+          if ! docker info >/dev/null 2>&1; then cli=(sudo -n docker); fi
+          d() { timeout 40 "${cli[@]}" "$@"; }
+          metrics() {
+            free -m | head -3
+            df -h --output=size,used,avail,pcent / | tail -1
+            cat /proc/pressure/{cpu,io,memory} || true
+          }
+          metrics
+          ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
+          test -n "$ids"
+          for id in $ids; do
+            d inspect --format '{{.Name}} {{.State.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} image={{.Config.Image}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
+            status=$(d inspect --format '{{.State.Status}}' "$id")
+            count=$(d inspect --format '{{.RestartCount}}' "$id")
+            if [[ $count -gt 4 && $status == restarting ]]; then
+              d update --restart=no "$id"
+              d stop -t 20 "$id"
+            fi
+            if [[ $count -gt 0 || $status != running ]]; then
+              d logs --tail 100 "$id" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|read-only file system|permission denied|connection refused|cannot allocate memory|killed|fatal|panic|corrupt|invalid checkpoint|disk full|module not found|no such file or directory|DB was not shut down cleanly|failed to create thread|too many open files|temporary failure in name resolution|unable to load celery application|bad file format|address already in use|no module named .[a-zA-Z0-9_.]+)' | sort | uniq -c | head -30 || true
+            fi
+          done
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
+          curl --max-time 10 -so /dev/null -w 'health=%{http_code} time=%{time_total}\n' http://127.0.0.1:92/health || true
+          CHECK
