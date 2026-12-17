@@ -43,9 +43,9 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "docsaas"]
-      interval: 5s
+      interval: 30s
       timeout: 4s
-      retries: 20
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -55,25 +55,39 @@ services:
       - queue:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 30s
       timeout: 4s
-      retries: 20
+      retries: 5
 
   api:
     <<: *backend
     build: ./backend
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 25
+      retries: 5
 
   worker:
     <<: *backend
-    command: celery -A app.worker.celery_app:celery_app worker -l info --concurrency=2
+    restart: "on-failure:3"
+    cpus: 0.50
+    mem_limit: 640m
+    pids_limit: 96
+    logging: &bounded-logs
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    command: celery -A app.worker.celery_app:celery_app worker -l info --concurrency=1 --without-gossip --without-mingle
 
   beat:
     <<: *backend
+    restart: "on-failure:3"
+    cpus: 0.20
+    mem_limit: 192m
+    pids_limit: 48
+    logging: *bounded-logs
     command: celery -A app.worker.celery_app:celery_app beat -l info
 
   web:
@@ -83,9 +97,9 @@ services:
     ports: ["127.0.0.1:92:3000"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 24
+      retries: 5
       start_period: 10s
     depends_on:
       api:
