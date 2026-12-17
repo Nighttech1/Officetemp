@@ -1,4 +1,4 @@
-name: OfficeTemp recovery
+name: OfficeTemp recovery checks
 on:
   workflow_dispatch:
   push:
@@ -61,8 +61,7 @@ jobs:
             IdentityFile ~/.ssh/officetemp
             IdentitiesOnly yes
             BatchMode yes
-            ConnectTimeout 100
-            ConnectionAttempts 2
+            ConnectTimeout 90
             StrictHostKeyChecking yes
             UserKnownHostsFile ~/.ssh/officetemp_hosts
           SSH
@@ -72,8 +71,8 @@ jobs:
           for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
             curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
           done
-                    wait
-          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=20 office-vps 'bash -se' <<'CHECK'
+          wait
+          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=15 office-vps 'bash -se' <<'CHECK'
           set -euo pipefail
           cd "$HOME/officetemp"
           exec 9>deploy.lock
@@ -87,23 +86,25 @@ jobs:
             cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          d inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}}' officetemp-worker-1
-          d logs --tail 50 officetemp-worker-1 2>&1 | grep -Eo 'beat: Starting|ready\.|[[:alnum:]]+Error|VersionMismatch' || true
+          ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
+          test -n "$ids"
+          report() {
+            d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
+          }
+          report
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
+          for service in api web worker; do
+            d logs --tail 50 "officetemp-$service-1" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|permission denied|killed|fatal|panic|VersionMismatch|ready\.|beat: Starting|WorkerLostError|succeeded in)' | sort | uniq -c || true
+          done
+          systemctl is-active vernatun-bot vernatun-announce || true
+          d exec officetemp-redis-1 redis-cli llen celery
+          metrics
+          report
+          for service in api web worker db redis; do
+            test "$(d inspect -f '{{.State.Status}} {{.RestartCount}}' "officetemp-$service-1")" = "running 0"
+          done
           d top officetemp-worker-1 -eo pid,comm,rss
-          d exec officetemp-worker-1 python -c 'from app.worker.celery_app import celery_app as app; result=app.send_task("celery.accumulate",args=[123],expires=45); assert result.get(timeout=55)==[123]; result.forget(); print("task ok")'
-          for n in 1 2 3; do
-            sleep 15
-            metrics
-          done
-          d inspect -f '{{.Name}} {{.State.Status}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}' officetemp-{api,web,worker}-1
-          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' officetemp-{worker,api,web}-1
-          if awk '/^full/ {split($3,a,"="); exit !(a[2]>35)}' /proc/pressure/io || awk '/^full/ {split($3,a,"="); exit !(a[2]>12)}' /proc/pressure/memory; then
-            d stop -t 40 officetemp-worker-1
-            exit 2
-          fi
-          test "$(d inspect -f '{{.State.Status}} {{.RestartCount}}' officetemp-worker-1)" = "running 0"
-          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
-            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
-          done
-          wait
+          curl -fsS --max-time 12 http://127.0.0.1:92/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="ok"'
           CHECK
+          curl -fsS --max-time 15 https://office.estateinsight.ru/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="ok"'
+          curl -fsS --max-time 15 https://office.estateinsight.ru/login -o /dev/null
