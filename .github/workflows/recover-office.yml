@@ -70,8 +70,9 @@ jobs:
       - name: Check OfficeTemp
         run: |
           for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
-            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" || true
+            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
           done
+                    wait
           ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=20 office-vps 'bash -se' <<'CHECK'
           set -euo pipefail
           cd "$HOME/officetemp"
@@ -92,12 +93,29 @@ jobs:
             d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
           }
           report
-          for service in worker beat; do
-            d logs --tail 200 "officetemp-$service-1" 2>&1 | grep -Ei 'kombu.exceptions|operationalerror|redis.exceptions|cannot connect|unrecoverable error|critical|Unable to load|ValueError|OSError|ModuleNotFoundError|KeyError|TypeError|PermissionError|AttributeError|IndexError|connection refused|memoryerror|runtimeerror|importerror|misconf|exception:|Error [0-9]+ connecting' | sed -E 's#(redis|postgresql|https?)://[^ ]+#URL#g;s/[[:alnum:]_-]{28,}/MASK/g;s/[^ ]+@[^ ]+/MASK/g' | cut -c1-280 | sort | uniq -c | tail -14 || true
-          done
-          d exec officetemp-redis-1 redis-cli info persistence | grep -E 'last_.*status|loading:|aof_enabled|changes_since'
-          d exec officetemp-redis-1 redis-cli info errorstats | head -20
-          d exec officetemp-redis-1 redis-cli llen celery
-          d exec officetemp-redis-1 redis-cli hlen unacked
+          python3 - <<'PY'
+          import pathlib,time,collections
+          def sample():
+              result={}
+              for p in pathlib.Path('/proc').glob('[0-9]*/io'):
+                  try:
+                      v=dict(line.split(': ') for line in p.read_text().splitlines())
+                      comm=p.with_name('comm').read_text().strip()
+                      result[p.parent.name]=(comm,int(v['read_bytes']),int(v['write_bytes']))
+                  except (OSError,KeyError): pass
+              return result
+          a=sample()
+          time.sleep(7)
+          b=sample()
+          print('top IO, MiB read / written')
+          for pid,(name,r,w) in sorted(b.items(),key=lambda i:i[1][1]+i[1][2]-sum(a.get(i[0],('',0,0))[1:]),reverse=True)[:10]:
+              _,r0,w0=a.get(pid,('',0,0))
+              print(name,round((r-r0)/1048576,2),round((w-w0)/1048576,2))
+          PY
+          ps -eo comm,rss --sort=-rss | head -15
+          grep -E '^(pgmajfault|pswpin|pswpout|oom_kill|workingset_refault_file)' /proc/vmstat
+          d compose version
+          d version --format '{{.Server.Version}}'
+          d exec officetemp-api-1 python -c 'from importlib.metadata import version;print([(p,version(p)) for p in ("celery","redis","kombu")])'
           metrics
           CHECK
