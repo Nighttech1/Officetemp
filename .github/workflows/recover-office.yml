@@ -1,4 +1,4 @@
-name: OfficeTemp recovery
+name: OfficeTemp recovery checks
 on:
   workflow_dispatch:
   push:
@@ -15,7 +15,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 8
     steps:
       - name: Configure SSH
         env:
@@ -61,29 +61,18 @@ jobs:
             IdentityFile ~/.ssh/officetemp
             IdentitiesOnly yes
             BatchMode yes
-            ConnectTimeout 100
+            ConnectTimeout 90
             StrictHostKeyChecking yes
             UserKnownHostsFile ~/.ssh/officetemp_hosts
           SSH
 
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Prepare compatible transport on the runner
-        run: |
-          set -euo pipefail
-          grep -x 'kombu==5.5.4' backend/requirements.txt
-          python -m pip install --only-binary=:all: --no-deps --no-compile --target patch kombu==5.5.4
-          tar czf patch.tgz -C patch kombu -C "$GITHUB_WORKSPACE" compose.vps.yml
-          docker compose --env-file /dev/null -f compose.vps.yml config -q
-        env:
-          RELEASE_SHA: test
-          POSTGRES_PASSWORD: test
-          JWT_SECRET: test
       - name: Check OfficeTemp
         run: |
-          set -euo pipefail
-          cat > repair.sh <<'CHECK'
+          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
+            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
+          done
+          wait
+          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=15 office-vps 'bash -se' <<'CHECK'
           set -euo pipefail
           cd "$HOME/officetemp"
           exec 9>deploy.lock
@@ -97,80 +86,18 @@ jobs:
             cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          root="$HOME/officetemp"
-          release=$(readlink -f current)
-          [[ "$release" == "$root"/releases/* ]]
-          tag=$(d inspect -f '{{.Config.Image}}' officetemp-api-1)
-          [[ "$tag" == "officetemp-api:e68969acc7275dcfc57ea8907554cb5d7b59709a" ]]
-          test -f "$root/production.env"
-          test -f "$release/release-tag.env"
-          test "$(df --output=avail -k . | tail -1)" -gt 8500000
-          dir="$root/queue-hotfix-554"
-          mkdir -p "$dir"
-          umask 077
-          base64 -d <<'PAYLOAD' | tar xz -C "$dir"
-          __BASE64__
-          PAYLOAD
-          cat > "$dir/transport.yml" <<'OVERRIDE'
-          x-transport: &transport
-            volumes:
-              - ./kombu:/usr/local/lib/python3.12/site-packages/kombu:ro
-          services:
-            worker: *transport
-            beat: *transport
-            api: *transport
-          OVERRIDE
-          cd "$dir"
-          c() { timeout 180 "${cli[@]}" compose --env-file "$root/production.env" --env-file "$release/release-tag.env" -f compose.vps.yml -f transport.yml "$@"; }
-          c config -q
-          test "$(d exec officetemp-redis-1 redis-cli ping)" = PONG
+          ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
+          test -n "$ids"
+          report() {
+            d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
+          }
+          report
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
+          for service in api web worker beat; do
+            d logs --tail 50 "officetemp-$service-1" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|permission denied|killed|fatal|panic|VersionMismatch|ready\.|beat: Starting|WorkerLostError|succeeded in)' | sort | uniq -c || true
+          done
+          systemctl is-active vernatun-bot vernatun-announce || true
           d exec officetemp-redis-1 redis-cli llen celery
           metrics
-          safe_to_start() {
-            awk '/^full/ {split($2,a,"="); if (a[2]>25) exit 1}' /proc/pressure/io &&
-            awk '/^full/ {split($2,a,"="); if (a[2]>8) exit 1}' /proc/pressure/memory &&
-            awk '/^MemAvailable:/ {if ($2<650000) exit 1}' /proc/meminfo
-          }
-          if ! safe_to_start; then
-            echo "Host pressure still critical, deferring application startup"
-            exit 2
-          fi
-          c up --wait --wait-timeout 120 --no-deps --no-build --pull never -d api web
-          curl --max-time 15 -fsS http://127.0.0.1:92/health
-          metrics
-          sleep 12
-          metrics
-          if ! safe_to_start; then echo 'Deferring worker until memory pressure recovers'; exit 2; fi
-          c up --no-deps --no-build --pull never -d worker
-          sleep 20
-          d inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}}' officetemp-worker-1
-          d exec officetemp-worker-1 python -c 'from app.worker.celery_app import celery_app as app; import kombu; print(kombu.__version__); assert kombu.__version__ == "5.5.4"; result=app.send_task("celery.accumulate",args=[123],expires=45); assert result.get(timeout=55) == [123]; result.forget(); print("task ok")'
-          c up --no-deps --no-build --pull never -d beat
-          sleep 25
-          for service in worker beat; do
-            d inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.HostConfig.RestartPolicy.Name}} {{.HostConfig.RestartPolicy.MaximumRetryCount}}' "officetemp-$service-1"
-            test "$(d inspect -f '{{.State.Status}} {{.RestartCount}}' "officetemp-$service-1")" = "running 0"
-          done
-          metrics
-          
-          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' officetemp-{worker,beat,api,web}-1
-          if ! safe_to_start; then
-            sleep 15
-            metrics
-            if ! safe_to_start; then
-              d stop -t 30 officetemp-worker-1 officetemp-beat-1
-              echo "Deferred background processing due to resource pressure"
-              exit 2
-            fi
-          fi
+          report
           CHECK
-          bash -n repair.sh
-          base64 patch.tgz > payload
-          sed -e '/^__BASE64__$/r payload' -e '/^__BASE64__$/d' repair.sh | ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=30 office-vps 'bash -se'
-      - name: Verify public services
-        if: always()
-        run: |
-          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
-            curl -sS --max-time 20 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
-          done
-          wait
