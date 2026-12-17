@@ -85,21 +85,23 @@ jobs:
           metrics
           ids=$(d ps -aq --filter label=com.docker.compose.project=officetemp)
           test -n "$ids"
-          d inspect --format '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.State.ExitCode}}' $ids
-          loops=$(d ps -q --filter label=com.docker.compose.project=officetemp --filter status=restarting)
-          if [[ -n $loops ]]; then d update --restart=no $loops; fi
-          for id in $ids; do
-            d inspect --format '{{.Name}} {{.State.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} image={{.Config.Image}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
-            status=$(d inspect --format '{{.State.Status}}' "$id")
-            count=$(d inspect --format '{{.RestartCount}}' "$id")
-            if [[ $count -gt 4 && $status == restarting ]]; then
-              d update --restart=no "$id"
-              d stop -t 20 "$id"
-            fi
-            if [[ $count -gt 0 || $status != running ]]; then
-              d logs --tail 100 "$id" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|read-only file system|permission denied|connection refused|cannot allocate memory|killed|fatal|panic|corrupt|invalid checkpoint|disk full|module not found|no such file or directory|DB was not shut down cleanly|failed to create thread|too many open files|temporary failure in name resolution|unable to load celery application|bad file format|address already in use|no module named .[a-zA-Z0-9_.]+)' | sort | uniq -c | head -30 || true
-            fi
-          done
+          report() {
+            d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
+          }
+          report
           d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
-          curl --max-time 10 -so /dev/null -w 'health=%{http_code} time=%{time_total}\n' http://127.0.0.1:92/health || true
+          uptime
+          vmstat 1 3
+          for service in worker beat; do
+            d logs --tail 450 "officetemp-$service-1" 2>&1 | grep -Ei 'kombu.exceptions|operationalerror|redis.exceptions|cannot connect|unrecoverable error|critical|Unable to load|ValueError|OSError|ModuleNotFoundError|KeyError|TypeError|PermissionError|AttributeError|IndexError|connection refused|memoryerror|runtimeerror|importerror|misconf|exception:|Error [0-9]+ connecting' | sed -E 's#(redis|postgresql|https?)://[^ ]+#URL#g;s/[[:alnum:]_-]{28,}/MASK/g;s/[^ ]+@[^ ]+/MASK/g' | cut -c1-280 | sort | uniq -c | tail -14 || true
+          done
+          d exec officetemp-redis-1 redis-cli info persistence | grep -E 'last_.*status|loading:|aof_enabled|changes_since'
+          d exec officetemp-redis-1 redis-cli info errorstats | head -20
+          d exec officetemp-redis-1 redis-cli llen celery
+          d exec officetemp-redis-1 redis-cli hlen unacked
+          d inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.NetworkID}} {{end}}' $ids
+          d exec officetemp-api-1 python -c 'import redis,os; r=redis.Redis.from_url(os.environ["CELERY_BROKER_URL"],socket_connect_timeout=4,socket_timeout=4); print("broker",r.ping()); print("write",r.set("officetemp:check:health",1,ex=30,nx=True))' 2>&1 | tail -3
+          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
+            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" || true
+          done
           CHECK
