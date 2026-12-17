@@ -1,4 +1,4 @@
-name: OfficeTemp recovery checks
+name: OfficeTemp recovery
 on:
   workflow_dispatch:
   push:
@@ -61,7 +61,8 @@ jobs:
             IdentityFile ~/.ssh/officetemp
             IdentitiesOnly yes
             BatchMode yes
-            ConnectTimeout 90
+            ConnectTimeout 100
+            ConnectionAttempts 2
             StrictHostKeyChecking yes
             UserKnownHostsFile ~/.ssh/officetemp_hosts
           SSH
@@ -71,8 +72,8 @@ jobs:
           for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
             curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
           done
-          wait
-          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=15 office-vps 'bash -se' <<'CHECK'
+                    wait
+          ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=20 office-vps 'bash -se' <<'CHECK'
           set -euo pipefail
           cd "$HOME/officetemp"
           exec 9>deploy.lock
@@ -92,12 +93,45 @@ jobs:
             d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} policy={{.HostConfig.RestartPolicy.Name}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' $ids
           }
           report
-          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}} {{.PIDs}}' $ids || true
-          for service in api web worker beat; do
-            d logs --tail 50 "officetemp-$service-1" 2>&1 | grep -Eio '([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception|no space left on device|out of memory|permission denied|killed|fatal|panic|VersionMismatch|ready\.|beat: Starting|WorkerLostError|succeeded in)' | sort | uniq -c || true
-          done
-          systemctl is-active vernatun-bot vernatun-announce || true
-          d exec officetemp-redis-1 redis-cli llen celery
-          metrics
+          test "$(d inspect -f '{{.HostConfig.RestartPolicy.MaximumRetryCount}}' officetemp-worker-1)" = 3
+          pressure_ok() {
+            awk '/^full/ {split($2,a,"="); if (a[2]>25) exit 1}' /proc/pressure/io &&
+            awk '/^full/ {split($2,a,"="); if (a[2]>8) exit 1}' /proc/pressure/memory &&
+            awk '/^MemAvailable:/ {if ($2<650000) exit 1}' /proc/meminfo
+          }
+          wait_stable() {
+            for i in 1 2 3 4; do
+              sleep 12
+              metrics
+              if pressure_ok; then
+                sleep 12
+                if pressure_ok; then return 0; fi
+              fi
+            done
+            return 1
+          }
+          pressure_ok || wait_stable
+          d start officetemp-worker-1
+          if ! wait_stable; then
+            d stop -t 45 officetemp-worker-1
+            exit 2
+          fi
           report
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $ids
+          if pressure_ok; then
+            d start officetemp-beat-1
+            if ! wait_stable; then
+              d stop -t 30 officetemp-beat-1
+              if ! wait_stable; then d stop -t 45 officetemp-worker-1; fi
+              exit 2
+            fi
+          fi
+          report
+          metrics
+          d stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $ids
+          systemctl is-active vernatun-bot vernatun-announce || true
+          for host in office.estateinsight.ru/health vernatunspeakclub.com/ aedifica.ru/ wealth.nighttech.ru/; do
+            curl -sS --max-time 12 -o /dev/null -w "$host status=%{http_code} seconds=%{time_total}\n" "https://$host" &
+          done
+          wait
           CHECK
