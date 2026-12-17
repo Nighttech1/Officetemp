@@ -1,0 +1,34 @@
+name: OfficeTemp transport smoke test
+on:
+  push:
+    paths: ['.github/workflows/queue-check.yml', 'backend/requirements.txt', 'compose.vps.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Celery with Redis
+        run: |
+          set -euo pipefail
+          grep -E '^(celery|redis|kombu)' backend/requirements.txt > queue.txt
+          python -m pip install -q -r queue.txt
+          python -m pip check
+          python - <<'PY'
+          from celery import Celery
+          from celery.contrib.testing.worker import start_worker
+          from celery.contrib.testing.tasks import ping
+          app = Celery('check', broker='redis://localhost:6379/0', backend='redis://localhost:6379/1')
+          with start_worker(app, pool='solo', perform_ping_check=False):
+              assert app.send_task('celery.ping').get(timeout=10) == 'pong'
+          PY
