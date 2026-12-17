@@ -74,19 +74,22 @@ jobs:
           done
                     wait
           ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=20 office-vps 'bash -se' <<'CHECK'
-          set -euo pipefail
-          cd "$HOME/officetemp"
-          exec 9>deploy.lock
-          flock -w 30 9
+          set -eu
           cli=(docker)
           if [[ ! -w /var/run/docker.sock ]]; then cli=(sudo -n docker); fi
-          d() { timeout 90 "${cli[@]}" "$@"; }
+          d() { timeout 160 "${cli[@]}" "$@"; }
           metrics() {
-            free -m | head -3
-            df -h --output=size,used,avail,pcent / | tail -1
-            cat /proc/pressure/{cpu,io,memory} || true
+            uptime
+            free -m
+            cat /proc/pressure/io /proc/pressure/memory
           }
           metrics
+          if awk '/^full/ {split($3,a,"="); exit !(a[2]>35)}' /proc/pressure/io; then
+            echo "Extreme IO stalls: pausing OfficeTemp application tier"
+            d stop -t 30 officetemp-api-1 officetemp-web-1 || true
+            sleep 20
+            metrics
+          fi
           python3 - <<'PY'
           import pathlib,time,collections
           def sample():
@@ -108,8 +111,7 @@ jobs:
           PY
           ps -eo comm,rss --sort=-rss | head -15
           grep -E '^(pgmajfault|pswpin|pswpout|oom_kill|workingset_refault_file)' /proc/vmstat
+          
+          d inspect --format '{{.Name}} {{.State.Status}} {{.RestartCount}}' officetemp-{web,api,worker,beat,db,redis}-1
           metrics
-          d inspect --format '{{.Name}} {{.State.Status}} restart={{.RestartCount}}' officetemp-{web,api,worker,beat,db,redis}-1
-          d exec officetemp-redis-1 redis-cli llen celery
-          d exec officetemp-api-1 python -c 'from importlib.metadata import version;print([(p,version(p)) for p in ("celery","redis","kombu")])'
           CHECK
