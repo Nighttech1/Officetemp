@@ -74,44 +74,21 @@ jobs:
           done
                     wait
           ssh -o ServerAliveInterval=10 -o ServerAliveCountMax=20 office-vps 'bash -se' <<'CHECK'
-          set -eu
+          set -euo pipefail
+          cd "$HOME/officetemp"
+          exec 9>deploy.lock
+          flock -w 30 9
           cli=(docker)
           if [[ ! -w /var/run/docker.sock ]]; then cli=(sudo -n docker); fi
-          d() { timeout 160 "${cli[@]}" "$@"; }
+          d() { timeout 90 "${cli[@]}" "$@"; }
           metrics() {
-            uptime
-            free -m
-            cat /proc/pressure/io /proc/pressure/memory
+            free -m | head -3
+            df -h --output=size,used,avail,pcent / | tail -1
+            cat /proc/pressure/{cpu,io,memory} || true
           }
           metrics
-          if awk '/^full/ {split($3,a,"="); exit !(a[2]>35)}' /proc/pressure/io; then
-            echo "Extreme IO stalls: pausing OfficeTemp application tier"
-            d stop -t 30 officetemp-api-1 officetemp-web-1 || true
-            sleep 20
-            metrics
-          fi
-          python3 - <<'PY'
-          import pathlib,time,collections
-          def sample():
-              result={}
-              for p in pathlib.Path('/proc').glob('[0-9]*/io'):
-                  try:
-                      v=dict(line.split(': ') for line in p.read_text().splitlines())
-                      comm=p.with_name('comm').read_text().strip()
-                      result[p.parent.name]=(comm,int(v['read_bytes']),int(v['write_bytes']))
-                  except (OSError,KeyError): pass
-              return result
-          a=sample()
-          time.sleep(7)
-          b=sample()
-          print('top IO, MiB read / written')
-          for pid,(name,r,w) in sorted(b.items(),key=lambda i:i[1][1]+i[1][2]-sum(a.get(i[0],('',0,0))[1:]),reverse=True)[:10]:
-              _,r0,w0=a.get(pid,('',0,0))
-              print(name,round((r-r0)/1048576,2),round((w-w0)/1048576,2))
-          PY
-          ps -eo comm,rss --sort=-rss | head -15
-          grep -E '^(pgmajfault|pswpin|pswpout|oom_kill|workingset_refault_file)' /proc/vmstat
-          
-          d inspect --format '{{.Name}} {{.State.Status}} {{.RestartCount}}' officetemp-{web,api,worker,beat,db,redis}-1
+          d stats --no-stream --format '{{.Name}} {{.MemUsage}}' officetemp-redis-1 officetemp-db-1
+          d exec officetemp-redis-1 redis-cli llen celery
+          systemctl is-active vernatun-bot vernatun-announce || true
           metrics
           CHECK
