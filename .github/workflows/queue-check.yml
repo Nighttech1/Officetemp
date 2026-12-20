@@ -1,6 +1,7 @@
 name: OfficeTemp transport smoke test
 on:
-  push:
+  workflow_call:
+  pull_request:
     paths: ['.github/workflows/queue-check.yml', 'backend/requirements.txt', 'compose.vps.yml']
   workflow_dispatch:
 permissions:

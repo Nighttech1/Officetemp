@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['backend/**', 'frontend/**', 'deploy/**', 'compose.vps.yml', '.github/workflows/deploy.yml']
+    paths: ['backend/**', 'frontend/**', 'deploy/**', 'compose.vps.yml']
 
 permissions:
   contents: read
@@ -12,7 +12,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/e2e.yml
+  queue:
+    uses: ./.github/workflows/queue-check.yml
   deploy:
+    needs: [verify, queue]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
