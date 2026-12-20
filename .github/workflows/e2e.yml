@@ -1,17 +1,19 @@
 name: Doc SaaS CI (unit + e2e)
 
 on:
-  push:
-    paths:
-      - "backend/**"
-      - "frontend/**"
-      - ".github/workflows/e2e.yml"
+  workflow_call:
+  workflow_dispatch:
   pull_request:
     paths:
       - "backend/**"
       - "frontend/**"
       - ".github/workflows/e2e.yml"
 
+permissions:
+  contents: read
+concurrency:
+  group: office-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   unit:
     name: Backend pytest (all non-e2e + e2e skip-ok)
