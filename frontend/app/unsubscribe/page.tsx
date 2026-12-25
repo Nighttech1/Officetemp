@@ -10,7 +10,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 
 function UnsubscribeInner() {
   const params = useSearchParams();
-  const token = useMemo(() => (params.get("token") || "").trim(), [params]);
+  const token = useMemo(() => (params?.get("token") || "").trim(), [params]);
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">(
     "idle",
   );

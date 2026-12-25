@@ -18,7 +18,7 @@ import {
   projectDefaultHashAlgo,
 } from "@/lib/docs-store";
 import { loadDocsTreeUi, saveDocsTreeUi } from "@/lib/docs-tree-ui";
-import { checkIulPdfSize, IUL_STAMP_MAX_BYTES, IUL_MANUAL_STAMP } from "@/lib/iul-upload";
+import { checkIulPdfSize } from "@/lib/iul-upload";
 import { seedIulFromPdf } from "@/lib/iul-seed";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/Button";
@@ -112,9 +112,9 @@ export default function InfoSheetPage() {
     try {
       // Reject the whole selection before creating even the first draft.
       payload.files.forEach(checkIulPdfSize);
-      const manual = payload.files.some((file) => file.size > IUL_STAMP_MAX_BYTES);
       const algo = projectDefaultHashAlgo(payload.projectId);
       const createdIds: string[] = [];
+      const review: string[] = [];
       for (const file of payload.files) {
         const stem = file.name.replace(/\.pdf$/i, "");
         const docItem = createDocument(
@@ -123,7 +123,8 @@ export default function InfoSheetPage() {
           `ИУЛ — ${stem}`.slice(0, 200),
           payload.folderId,
         );
-        await seedIulFromPdf(docItem.id, file, { hashAlgo: algo });
+        const result = await seedIulFromPdf(docItem.id, file, { hashAlgo: algo });
+        if (result.needsReview) review.push(file.name);
         createdIds.push(docItem.id);
       }
       setProjectId(payload.projectId);
@@ -134,7 +135,7 @@ export default function InfoSheetPage() {
       setRefreshKey((k) => k + 1);
       setBatchMsg(
         `Создано ИУЛов: ${createdIds.length} (хэш ${algo}). Переключайте вкладки слева в мастере.` +
-          (manual ? " " + IUL_MANUAL_STAMP : ""),
+          (review.length ? ` Проверьте штампы вручную в файлах ${review.join(", ")}.` : ""),
       );
     } catch (e) {
       setBatchMsg(
@@ -256,7 +257,7 @@ export default function InfoSheetPage() {
               ? "Здесь хранятся картинки подписей по фамилиям для текущего проекта. Загрузите файл PNG или JPEG."
               : batchDocIds.length > 1
                 ? "Открыто несколько листов сразу: слева в мастере переключайте файлы. Готовые листы скачиваются кнопкой сверху справа."
-                : "В «Настройках» выберите алгоритм и роли. Загрузите PDF чертежа. Для файлов больше 100 МБ заполните штамп вручную."}
+                : "В «Настройках» выберите алгоритм и роли. Загрузите PDF чертежа."}
           </p>
           {batchBusy ? (
             <p className="mt-2 text-sm text-brand">Создаём пакет ИУЛ…</p>
