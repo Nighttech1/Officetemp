@@ -33,7 +33,7 @@ import {
   findSignatureImage,
   upsertSignature,
 } from "@/lib/signature-library";
-import { analyzeIulPdf, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { Field } from "@/components/Field";
 import { StatusMessage } from "@/components/StatusMessage";
@@ -49,8 +49,7 @@ import { cn } from "@/lib/utils";
 import {
   IUL_MAX_PDF_MB,
   IUL_MAX_PDF_BYTES,
-  IUL_STAMP_MAX_BYTES,
-  IUL_MANUAL_STAMP,
+  readIulStamp,
 } from "@/lib/iul-upload";
 
 const STEPS = [
@@ -128,6 +127,7 @@ export function InfoSheetWizard({
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState("");
   const [dropActive, setDropActive] = useState(false);
   const [sizeLimitOpen, setSizeLimitOpen] = useState(false);
   const [activeSig, setActiveSig] = useState("sig-0");
@@ -317,12 +317,10 @@ export function InfoSheetWizard({
         iul?.hashAlgo ||
         projectDefaultHashAlgo(projectId || getDocument(docId)?.projectId);
       const digest = await hashBlob(file, algo);
-      const replaceStamp = file.size > IUL_STAMP_MAX_BYTES &&
-        !!iul?.fileHash && iul.fileHash !== digest;
+      const replaceStamp = !!iul?.fileHash && iul.fileHash !== digest;
       if (replaceStamp && !window.confirm(
-        "Заменить PDF? Данные штампа и подписи в этом ИУЛ будут сброшены. Заполните их вручную. Библиотека подписей сохранится.",
+        "Заменить PDF? Данные штампа и подписи в этом ИУЛ будут заполнены заново. Библиотека подписей сохранится.",
       )) return;
-      sourceFileRef.current = file;
       const meta = {
         sourceFileName: file.name,
         fileSizeBytes: file.size,
@@ -337,22 +335,14 @@ export function InfoSheetWizard({
         !title || title.startsWith("ИУЛ") || title === "Новый документ";
       const stem = file.name.replace(/\.pdf$/i, "");
 
-      let stampPatch: Partial<InfoSheetWizardState> = {};
+      const stampPatch: Partial<InfoSheetWizardState> = replaceStamp
+        ? { docDesignation: "", docName: "", docVersion: "", ulCode: "", signatures: emptyIulWizard().signatures }
+        : {};
       let stampNote = "";
       const pid = projectId || getDocument(docId)?.projectId || "";
-      if (file.size > IUL_STAMP_MAX_BYTES) {
-        stampNote = " " + IUL_MANUAL_STAMP;
-        if (replaceStamp) {
-          // Do not carry the previous drawing's stamp into a replacement.
-          stampPatch = {
-            docDesignation: "", docName: "", docVersion: "", ulCode: "",
-            signatures: emptyIulWizard().signatures,
-          };
-        }
-      } else try {
-        const stamp = await analyzeIulPdf(file, { extractSignatures: false });
+      try {
+        const stamp = await readIulStamp(file, setReading);
         const sigs = buildSigsFromStamp(stamp.signatures, pid);
-        stampPatch = {};
         if (stamp.doc_designation)
           stampPatch.docDesignation = stamp.doc_designation;
         if (stamp.doc_name) stampPatch.docName = stamp.doc_name;
@@ -362,18 +352,20 @@ export function InfoSheetWizard({
             stamp.doc_version || "",
           );
           if (merged.designation) stampPatch.docDesignation = merged.designation;
-          stampPatch.docVersion = merged.version;
+          if (merged.version || !iul?.fileHash) stampPatch.docVersion = merged.version;
         }
         if (stamp.ul_code) stampPatch.ulCode = stamp.ul_code;
-        stampPatch.signatures = withUnifiedSignDates(
-          sigs,
-          meta.fileModifiedAt,
-        );
+        if (replaceStamp || !iul?.fileHash || stamp.signatures.length) {
+          stampPatch.signatures = withUnifiedSignDates(sigs, meta.fileModifiedAt);
+        }
+        if (!stamp.signatures.length || !stamp.doc_name || !stamp.doc_designation) {
+          setError("Распознаны не все поля. Проверьте вкладки «Документ» и «Подписи».");
+        }
         setActiveSig("sig-0");
         const parts = [
           stamp.doc_designation && `шифр ${stamp.doc_designation}`,
           stamp.signatures.length
-            ? `${stamp.signatures.length} подписи (все листы)`
+            ? `${stamp.signatures.length} подписи`
             : null,
           stamp.source_page ? `стр. ${stamp.source_page}` : null,
         ].filter(Boolean);
@@ -388,7 +380,8 @@ export function InfoSheetWizard({
             : e instanceof Error
               ? e.message
               : "штамп не разобран";
-        stampNote = ` Хэш заполнен; штамп: ${msg}`;
+        setError(`Штамп не прочитан. ${msg}. Выберите PDF повторно.`);
+        if (replaceStamp) return;
       }
 
       const cipherTitle =
@@ -400,6 +393,7 @@ export function InfoSheetWizard({
         stampPatch.docDesignation ||
         null;
 
+      sourceFileRef.current = file;
       persist(
         { ...meta, ...stampPatch },
         rename
@@ -418,6 +412,7 @@ export function InfoSheetWizard({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось прочитать PDF");
     } finally {
+      setReading("");
       setBusy(false);
     }
   }
@@ -881,7 +876,7 @@ export function InfoSheetWizard({
                   >
                     <span className="text-sm font-medium text-ink">
                       {busy
-                        ? "Вычисление хэша…"
+                        ? reading || "Вычисление хэша…"
                         : dropActive
                           ? "Отпустите PDF здесь"
                           : isBatch
@@ -889,7 +884,7 @@ export function InfoSheetWizard({
                             : "Выберите или перетащите PDF"}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      PDF до {IUL_MAX_PDF_MB} МБ · хэш в браузере · авторазбор штампа до 100 МБ
+                      PDF до {IUL_MAX_PDF_MB} МБ · хэш оригинала · автоматический разбор штампа
                     </span>
                     <input
                       type="file"
