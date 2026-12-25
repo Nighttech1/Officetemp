@@ -49,8 +49,6 @@ import { cn } from "@/lib/utils";
 import {
   IUL_MAX_PDF_MB,
   IUL_MAX_PDF_BYTES,
-  IUL_STAMP_MAX_BYTES,
-  IUL_MANUAL_STAMP,
 } from "@/lib/iul-upload";
 
 const STEPS = [
@@ -317,10 +315,9 @@ export function InfoSheetWizard({
         iul?.hashAlgo ||
         projectDefaultHashAlgo(projectId || getDocument(docId)?.projectId);
       const digest = await hashBlob(file, algo);
-      const replaceStamp = file.size > IUL_STAMP_MAX_BYTES &&
-        !!iul?.fileHash && iul.fileHash !== digest;
+      const replaceStamp = !!iul?.fileHash && iul.fileHash !== digest;
       if (replaceStamp && !window.confirm(
-        "Заменить PDF? Данные штампа и подписи в этом ИУЛ будут сброшены. Заполните их вручную. Библиотека подписей сохранится.",
+        "Заменить PDF? Данные штампа и подписи в этом ИУЛ будут заполнены заново. Библиотека подписей сохранится.",
       )) return;
       sourceFileRef.current = file;
       const meta = {
@@ -337,22 +334,17 @@ export function InfoSheetWizard({
         !title || title.startsWith("ИУЛ") || title === "Новый документ";
       const stem = file.name.replace(/\.pdf$/i, "");
 
-      let stampPatch: Partial<InfoSheetWizardState> = {};
-      let stampNote = "";
-      const pid = projectId || getDocument(docId)?.projectId || "";
-      if (file.size > IUL_STAMP_MAX_BYTES) {
-        stampNote = " " + IUL_MANUAL_STAMP;
-        if (replaceStamp) {
-          // Do not carry the previous drawing's stamp into a replacement.
-          stampPatch = {
+      const stampPatch: Partial<InfoSheetWizardState> = replaceStamp
+        ? {
             docDesignation: "", docName: "", docVersion: "", ulCode: "",
             signatures: emptyIulWizard().signatures,
-          };
-        }
-      } else try {
+          }
+        : {};
+      let stampNote = "";
+      const pid = projectId || getDocument(docId)?.projectId || "";
+      try {
         const stamp = await analyzeIulPdf(file, { extractSignatures: false });
         const sigs = buildSigsFromStamp(stamp.signatures, pid);
-        stampPatch = {};
         if (stamp.doc_designation)
           stampPatch.docDesignation = stamp.doc_designation;
         if (stamp.doc_name) stampPatch.docName = stamp.doc_name;
@@ -889,7 +881,7 @@ export function InfoSheetWizard({
                             : "Выберите или перетащите PDF"}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      PDF до {IUL_MAX_PDF_MB} МБ · хэш в браузере · авторазбор штампа до 100 МБ
+                      PDF до {IUL_MAX_PDF_MB} МБ · хэш в браузере · разбор штампа
                     </span>
                     <input
                       type="file"

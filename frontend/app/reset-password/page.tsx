@@ -14,7 +14,7 @@ import { ShimmerButton } from "@/components/ui/ShimmerButton";
 function ResetPasswordForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const token = useMemo(() => (params.get("token") || "").trim(), [params]);
+  const token = useMemo(() => (params?.get("token") || "").trim(), [params]);
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");

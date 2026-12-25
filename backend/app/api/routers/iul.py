@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from app.api.deps import AuthUser
@@ -9,7 +12,7 @@ from app.services.iul_stamp import analyze_stamp_pdf, result_to_dict
 
 router = APIRouter(prefix="/iul", tags=["iul"])
 
-MAX_PDF_BYTES = 100 * 1024 * 1024
+MAX_PDF_BYTES = 150 * 1024 * 1024
 
 
 @router.post("/analyze-pdf")
@@ -26,23 +29,24 @@ async def analyze_iul_pdf(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Нужен файл PDF",
         )
-    data = await file.read()
-    if not data:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Пустой файл",
-        )
-    if len(data) > MAX_PDF_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="PDF слишком большой (макс. 100 МБ)",
-        )
+    # Starlette measures multipart file bytes independently of Content-Length.
+    if not file.size:
+        raise HTTPException(status_code=400, detail="Пустой файл")
+    if file.size > MAX_PDF_BYTES:
+        raise HTTPException(status_code=400, detail="PDF слишком большой (макс. 150 МБ)")
     try:
-        result = analyze_stamp_pdf(
-            data,
-            name,
-            extract_signatures=extract_signatures,
-        )
+        # Reopen the anonymous spool on Linux. MuPDF can seek through the
+        # drawing without allocating a 150 MiB bytes object in the API process.
+        if Path("/proc/self/fd").is_dir():
+            source = Path("/proc/self/fd") / str(file.file.fileno())
+            result = analyze_stamp_pdf(source, name, extract_signatures=extract_signatures)
+        else:
+            with TemporaryDirectory() as directory:
+                source = Path(directory) / "drawing.pdf"
+                with source.open("wb") as target:
+                    while chunk := await file.read(1024 * 1024):
+                        target.write(chunk)
+                result = analyze_stamp_pdf(source, name, extract_signatures=extract_signatures)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

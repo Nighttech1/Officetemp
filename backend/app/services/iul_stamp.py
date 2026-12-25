@@ -1670,7 +1670,7 @@ def _native_result_weak(result: StampParseResult) -> bool:
 
 
 def analyze_stamp_pdf(
-    data: bytes,
+    data: bytes | Path,
     filename: str | None = None,
     *,
     extract_signatures: bool = True,
@@ -1691,7 +1691,10 @@ def analyze_stamp_pdf(
         result.doc_name = _normalize_doc_name_text(fn_name)
 
     try:
-        doc = pymupdf.open(stream=data, filetype="pdf")
+        if isinstance(data, Path):
+            doc = pymupdf.open(filename=str(data), filetype="pdf")
+        else:
+            doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as exc:  # noqa: BLE001
         result.warnings.append(f"Не удалось открыть PDF: {exc}")
         return result

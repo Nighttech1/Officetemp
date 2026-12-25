@@ -21,7 +21,7 @@ import {
 import { findSignatureImage } from "@/lib/signature-library";
 import { analyzeIulPdf, ApiError } from "@/lib/api";
 
-import { checkIulPdfSize, IUL_STAMP_MAX_BYTES, IUL_MANUAL_STAMP } from "@/lib/iul-upload";
+import { checkIulPdfSize } from "@/lib/iul-upload";
 
 function withLibraryImages(
   projectId: string,
@@ -39,7 +39,7 @@ export async function seedIulFromPdf(
   docId: string,
   file: File,
   opts?: { hashAlgo?: InfoSheetHashAlgo },
-): Promise<{ ok: string; warn?: string }> {
+): Promise<{ ok: string; warn?: string; needsReview: boolean }> {
   if (!file.name.toLowerCase().endsWith(".pdf")) {
     throw new Error("Нужен файл PDF");
   }
@@ -69,10 +69,10 @@ export async function seedIulFromPdf(
 
   let stampPatch: Partial<InfoSheetWizardState> = {};
   let stampNote = "";
-  if (file.size > IUL_STAMP_MAX_BYTES) {
-    stampNote = IUL_MANUAL_STAMP;
-  } else try {
+  let needsReview = false;
+  try {
     const stamp = await analyzeIulPdf(file, { extractSignatures: false });
+    needsReview = !!stamp.warnings?.length;
     const list =
       stamp.signatures.length > 0
         ? stamp.signatures
@@ -110,6 +110,7 @@ export async function seedIulFromPdf(
     ].filter(Boolean);
     stampNote = parts.length ? ` Штамп: ${parts.join(", ")}.` : "";
   } catch (e) {
+    needsReview = true;
     const msg =
       e instanceof ApiError
         ? e.detail
@@ -148,5 +149,6 @@ export async function seedIulFromPdf(
   return {
     ok: `Файл «${file.name}» прочитан.`,
     warn: stampNote || undefined,
+    needsReview,
   };
 }
