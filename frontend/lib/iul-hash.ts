@@ -105,14 +105,13 @@ export async function hashFile(
   data: ArrayBuffer,
   algo: InfoSheetHashAlgo,
 ): Promise<string> {
-  // Independent copy: subtle.digest must not detach/alias the caller's buffer.
-  const copy = data.slice(0);
+  // All three readers leave the input unchanged. Avoid another full PDF copy.
   let hex: string;
-  if (algo === "CRC32") hex = crc32Hex(copy);
-  else if (algo === "MD5") hex = md5Hex(copy);
+  if (algo === "CRC32") hex = crc32Hex(data);
+  else if (algo === "MD5") hex = md5Hex(data);
   else {
     const name = algo === "SHA-1" ? "SHA-1" : "SHA-256";
-    const digest = await crypto.subtle.digest(name, copy);
+    const digest = await crypto.subtle.digest(name, data);
     hex = toHex(digest);
   }
   return normalizeFileHash(hex, algo);

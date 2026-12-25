@@ -21,6 +21,8 @@ import {
 import { findSignatureImage } from "@/lib/signature-library";
 import { analyzeIulPdf, ApiError } from "@/lib/api";
 
+import { checkIulPdfSize, IUL_STAMP_MAX_BYTES, IUL_MANUAL_STAMP } from "@/lib/iul-upload";
+
 function withLibraryImages(
   projectId: string,
   signatures: InfoSheetSignature[],
@@ -41,6 +43,7 @@ export async function seedIulFromPdf(
   if (!file.name.toLowerCase().endsWith(".pdf")) {
     throw new Error("Нужен файл PDF");
   }
+  checkIulPdfSize(file);
   const doc = getDocument(docId);
   if (!doc) throw new Error("Документ не найден");
   const project = getProject(doc.projectId);
@@ -66,7 +69,9 @@ export async function seedIulFromPdf(
 
   let stampPatch: Partial<InfoSheetWizardState> = {};
   let stampNote = "";
-  try {
+  if (file.size > IUL_STAMP_MAX_BYTES) {
+    stampNote = IUL_MANUAL_STAMP;
+  } else try {
     const stamp = await analyzeIulPdf(file, { extractSignatures: false });
     const list =
       stamp.signatures.length > 0

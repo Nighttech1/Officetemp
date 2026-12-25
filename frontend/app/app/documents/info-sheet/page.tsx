@@ -18,6 +18,7 @@ import {
   projectDefaultHashAlgo,
 } from "@/lib/docs-store";
 import { loadDocsTreeUi, saveDocsTreeUi } from "@/lib/docs-tree-ui";
+import { checkIulPdfSize, IUL_STAMP_MAX_BYTES, IUL_MANUAL_STAMP } from "@/lib/iul-upload";
 import { seedIulFromPdf } from "@/lib/iul-seed";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/Button";
@@ -109,6 +110,9 @@ export default function InfoSheetPage() {
     setBatchMsg(null);
     setSignaturesOpen(false);
     try {
+      // Reject the whole selection before creating even the first draft.
+      payload.files.forEach(checkIulPdfSize);
+      const manual = payload.files.some((file) => file.size > IUL_STAMP_MAX_BYTES);
       const algo = projectDefaultHashAlgo(payload.projectId);
       const createdIds: string[] = [];
       for (const file of payload.files) {
@@ -129,7 +133,8 @@ export default function InfoSheetPage() {
       setDocId(createdIds[0] ?? null);
       setRefreshKey((k) => k + 1);
       setBatchMsg(
-        `Создано ИУЛов: ${createdIds.length} (хэш ${algo}). Переключайте вкладки слева в мастере.`,
+        `Создано ИУЛов: ${createdIds.length} (хэш ${algo}). Переключайте вкладки слева в мастере.` +
+          (manual ? " " + IUL_MANUAL_STAMP : ""),
       );
     } catch (e) {
       setBatchMsg(
@@ -251,7 +256,7 @@ export default function InfoSheetPage() {
               ? "Здесь хранятся картинки подписей по фамилиям для текущего проекта. Загрузите файл PNG или JPEG."
               : batchDocIds.length > 1
                 ? "Открыто несколько листов сразу: слева в мастере переключайте файлы. Готовые листы скачиваются кнопкой сверху справа."
-                : "Сначала нажмите «Настройки» (алгоритм и список ролей), затем загрузите PDF чертежа — поля заполнятся сами."}
+                : "В «Настройках» выберите алгоритм и роли. Загрузите PDF чертежа. Для файлов больше 100 МБ заполните штамп вручную."}
           </p>
           {batchBusy ? (
             <p className="mt-2 text-sm text-brand">Создаём пакет ИУЛ…</p>
