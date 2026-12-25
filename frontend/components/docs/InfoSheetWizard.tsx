@@ -22,7 +22,6 @@ import {
   formatFileModifiedDisplay,
   applyFileModifiedDateToSignatures,
   hashBlob,
-  hashFile,
   mergeIzmIntoDesignation,
   normalizeIulVersion,
   toHtmlDateValue,
@@ -47,8 +46,13 @@ import { ResizablePreviewShell } from "@/components/docs/ResizablePreviewShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils";
 
-/** Лимит загрузки PDF для ИУЛ (C-103). */
-export const IUL_MAX_PDF_BYTES = 100 * 1024 * 1024;
+import {
+  IUL_MAX_PDF_MB,
+  IUL_MAX_PDF_BYTES,
+  IUL_STAMP_MAX_BYTES,
+  IUL_MANUAL_STAMP,
+} from "@/lib/iul-upload";
+
 const STEPS = [
   { id: "1", n: 1 as const, label: "Файл" },
   { id: "2", n: 2 as const, label: "Документ" },
@@ -135,7 +139,7 @@ export function InfoSheetWizard({
   const [overflowRole, setOverflowRole] = useState("Прочие");
   const [defaultHashAlgo, setDefaultHashAlgo] =
     useState<InfoSheetHashAlgo>("MD5");
-  const bufferRef = useRef<ArrayBuffer | null>(null);
+  const sourceFileRef = useRef<File | null>(null);
   const sigUploadRef = useRef<HTMLInputElement>(null);
   const [sigUploadIndex, setSigUploadIndex] = useState<number | null>(null);
 
@@ -212,7 +216,7 @@ export function InfoSheetWizard({
     reload();
     setError(null);
     setOk(null);
-    bufferRef.current = null;
+    sourceFileRef.current = null;
     setActiveSig("sig-0");
   }, [docId, reload]);
 
@@ -313,8 +317,12 @@ export function InfoSheetWizard({
         iul?.hashAlgo ||
         projectDefaultHashAlgo(projectId || getDocument(docId)?.projectId);
       const digest = await hashBlob(file, algo);
-      // Keep a copy for algo switch re-hash (not the live File buffer).
-      bufferRef.current = (await file.arrayBuffer()).slice(0);
+      const replaceStamp = file.size > IUL_STAMP_MAX_BYTES &&
+        !!iul?.fileHash && iul.fileHash !== digest;
+      if (replaceStamp && !window.confirm(
+        "Заменить PDF? Данные штампа и подписи в этом ИУЛ будут сброшены. Заполните их вручную. Библиотека подписей сохранится.",
+      )) return;
+      sourceFileRef.current = file;
       const meta = {
         sourceFileName: file.name,
         fileSizeBytes: file.size,
@@ -325,13 +333,23 @@ export function InfoSheetWizard({
         signatureSource: "library" as const,
       };
       const rename =
+        replaceStamp ||
         !title || title.startsWith("ИУЛ") || title === "Новый документ";
       const stem = file.name.replace(/\.pdf$/i, "");
 
       let stampPatch: Partial<InfoSheetWizardState> = {};
       let stampNote = "";
       const pid = projectId || getDocument(docId)?.projectId || "";
-      try {
+      if (file.size > IUL_STAMP_MAX_BYTES) {
+        stampNote = " " + IUL_MANUAL_STAMP;
+        if (replaceStamp) {
+          // Do not carry the previous drawing's stamp into a replacement.
+          stampPatch = {
+            docDesignation: "", docName: "", docVersion: "", ulCode: "",
+            signatures: emptyIulWizard().signatures,
+          };
+        }
+      } else try {
         const stamp = await analyzeIulPdf(file, { extractSignatures: false });
         const sigs = buildSigsFromStamp(stamp.signatures, pid);
         stampPatch = {};
@@ -405,12 +423,14 @@ export function InfoSheetWizard({
   }
 
   async function onAlgoChange(algo: InfoSheetHashAlgo) {
-    persist({ hashAlgo: algo });
-    if (!bufferRef.current) return;
+    if (!sourceFileRef.current) {
+      persist({ hashAlgo: algo });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const digest = await hashFile(bufferRef.current, algo);
+      const digest = await hashBlob(sourceFileRef.current, algo);
       persist({ hashAlgo: algo, fileHash: digest });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка пересчёта хэша");
@@ -610,7 +630,7 @@ export function InfoSheetWizard({
       defaultHashAlgo,
     });
     // Если файл ещё не загружен — сразу ставим стартовый алгоритм в черновик
-    if (!bufferRef.current && !iul?.fileHash) {
+    if (!sourceFileRef.current && !iul?.fileHash) {
       persist({ hashAlgo: defaultHashAlgo });
     }
     setRoleSettingsOpen(false);
@@ -822,7 +842,7 @@ export function InfoSheetWizard({
                   <p className="mt-1 text-pretty text-sm text-ink-soft">
                     {isBatch
                       ? "Пакетный режим: слева список ИУЛ (как подписанты). Справа — мастер выбранного файла."
-                      : "Загрузите подписанный PDF. Хэш считается в браузере; штампы читаются со всех листов."}
+                      : "Загрузите подписанный PDF. Хэш рассчитывается по всему файлу."}
                   </p>
                 </div>
                 <div
@@ -869,7 +889,7 @@ export function InfoSheetWizard({
                             : "Выберите или перетащите PDF"}
                     </span>
                     <span className="text-xs text-ink-muted">
-                      Только .pdf · до 100 МБ · хэш в браузере
+                      PDF до {IUL_MAX_PDF_MB} МБ · хэш в браузере · авторазбор штампа до 100 МБ
                     </span>
                     <input
                       type="file"
@@ -1254,7 +1274,7 @@ export function InfoSheetWizard({
         description={
           <>
             Максимальный размер PDF для ИУЛ —{" "}
-            <strong>100 МБ</strong>. Выберите файл меньшего размера.
+            <strong>{IUL_MAX_PDF_MB} МБ</strong>. Выберите файл меньшего размера.
           </>
         }
         confirmLabel="Понятно"
